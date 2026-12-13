@@ -5,7 +5,9 @@
 //
 // Primeiro boot (sem configuração): a tela pergunta USB ou WiFi. No WiFi, o knob escolhe a rede e
 // digita a senha; a conta e o PC vão numa página que a tela mostra o endereço.
-// Segure o botão 3 s (com a tela ligada) para configurar de novo.
+// Segure o botão 2 s para o menu: ações dos cliques, knob, tela, tema do relógio e (no ESP8266)
+// configurar a conexão de novo. Os ajustes moram no BKmasterplayer (Aparelhos > Personalizar a tela):
+// a tela manda a lista das opções quando conecta e recebe as escolhas em todo estado ("aj").
 // Para pular o menu (ex.: montar sem knob), copie config.exemplo.h para config.h.
 //
 // Ligação (placa "NodeMCU 1.0" ou "LOLIN(WEMOS) D1 mini"), conector EXP3 da tela,
@@ -35,7 +37,7 @@
 // Bibliotecas: U8g2, ArduinoJson 7, NimBLE-Arduino 2. Core: ESP32.
 
 #if defined(ESP32)
-#define TELA_BLE  // a tela do carro: só Bluetooth, sem menu nem WiFi
+#define TELA_BLE  // a tela do carro: só Bluetooth, sem WiFi
 #include <NimBLEDevice.h>
 #include <freertos/stream_buffer.h>
 #include "bateria.h"
@@ -62,12 +64,11 @@ void aoWs(WStype_t tipo, uint8_t *dados, size_t n);
 
 // ---- Calibração (ajuste na bancada) ----
 const int PASSOS_POR_DETENTE = 4;              // pulsos do encoder por "tec" do knob
-const bool INVERTE_KNOB = true;                // assim o kit da Ender 3 sobe o volume girando para a direita; sentido errado? troque
-const float PASSO_VOLUME = 0.02;               // 2% por tec
+const bool INVERTE_KNOB = true;                // padrão; o menu troca. Assim o kit da Ender 3 sobe o volume girando para a direita
 const unsigned long JANELA_CLIQUES = 400;      // ms para juntar 1, 2 ou 3 cliques
-const unsigned long SEGURAR_CONFIGURAR = 3000; // ms segurando o botão para configurar de novo
+const unsigned long SEGURAR_MENU = 2000;       // ms segurando o botão para abrir o menu
+const unsigned long ESPERA_MENU = 30000;       // ms sem mexer até o menu fechar sozinho
 const uint32_t CLOCK_TELA = 1000000;           // tela com lixo? baixe para 600000
-const unsigned long RELOGIO_APOS = 10000;      // ms sem música até a tela virar relógio
 
 // Buzzer da tela (ativo, como o Marlin usa): HIGH apita, LOW cala.
 // Ex.: digitalWrite(PINO_BUZZER, HIGH); delay(30); digitalWrite(PINO_BUZZER, LOW);
@@ -85,6 +86,7 @@ WebSocketsClient ws;
 #endif
 
 U8G2_ST7920_128X64_F_HW_SPI tela(U8G2_R0, /*cs=*/PINO_CS, /*reset=*/U8X8_PIN_NONE);
+#include "relogio.h"  // temas do relógio (testados no PC)
 
 // ---- Configuração (guardada na EEPROM) ----
 enum Modo : uint8_t { SEM_CONFIG = 0, MODO_USB = 1, MODO_WIFI = 2, MODO_BLE = 3 };
@@ -100,6 +102,59 @@ struct Config {
 const uint32_t MARCA = 0x7E1A0002;
 Config cfg;
 bool cfgFixa = false;  // veio do config.h: o menu não aparece
+
+// ---- Ajustes (menu do botão e app). Guardados no app, não aqui. ----
+enum Acao : uint8_t { A_PAUSAR, A_PROXIMA, A_ANTERIOR, A_MUDO, A_RELOGIO, A_NADA };
+const char *const ACOES[] = {"Pausar", "Próxima", "Anterior", "Mudo", "Relógio", "Nada"};
+const char *const SIM_NAO[] = {"não", "sim"};
+const char *const PASSOS[] = {"1%", "2%", "5%"};
+const float PASSO_VOLUME[] = {0.01, 0.02, 0.05};
+const char *const ESPERAS[] = {"10 s", "30 s", "1 min", "5 min", "nunca"};
+const unsigned long RELOGIO_APOS[] = {10000, 30000, 60000, 300000, 0};  // ms sem música; 0 = nunca
+const char *const CORES[] = {"normais", "invertidas"};
+const char *const TEMPOS[] = {"decorrido", "restante"};
+const char *const ROLAGENS[] = {"devagar", "normal", "rápida"};
+const uint8_t MS_POR_PX[] = {60, 40, 25};  // do texto que rola
+const char *const LETRAS[] = {"automática", "grande", "pequena"};
+struct Ajustes {
+  uint8_t clique[3];  // ação de 1, 2 e 3 cliques
+  uint8_t inverteKnob, passo, tema, relogioApos, disco, girar, cores, tempo, rolagem, letra, baterias;
+};
+Ajustes aj;
+
+// Cada linha do menu mexe num campo de [aj]. [chave] é o nome dele no JSON do app.
+struct Item {
+  const char *chave, *nome;
+  const char *const *valores;
+  uint8_t n;
+  uint8_t *v;
+  uint8_t padrao;
+};
+#define QTOS(a) (sizeof(a) / sizeof(a[0]))
+#define ITEM(chave, nome, valores, campo, padrao) {chave, nome, valores, QTOS(valores), &aj.campo, padrao}
+Item ITENS_CLIQUES[] = {ITEM("c1", "1 clique", ACOES, clique[0], A_PAUSAR),
+                        ITEM("c2", "2 cliques", ACOES, clique[1], A_PROXIMA),
+                        ITEM("c3", "3 cliques", ACOES, clique[2], A_ANTERIOR)};
+Item ITENS_KNOB[] = {ITEM("inv", "Inverter giro", SIM_NAO, inverteKnob, INVERTE_KNOB),
+                     ITEM("vol", "Volume por tec", PASSOS, passo, 1)};
+Item ITENS_TELA[] = {ITEM("disco", "Disquinho", SIM_NAO, disco, 1),
+                     ITEM("letra", "Letra", LETRAS, letra, 0),
+                     ITEM("tempo", "Tempo", TEMPOS, tempo, 0),
+                     ITEM("rolar", "Rolagem", ROLAGENS, rolagem, 1),
+                     ITEM("bat", "Baterias", SIM_NAO, baterias, 1),
+                     ITEM("cores", "Cores", CORES, cores, 0),
+                     ITEM("girar", "Girar 180°", SIM_NAO, girar, 0)};
+Item ITENS_RELOGIO[] = {ITEM("tema", "Tema", TEMAS, tema, 0),
+                        ITEM("rel", "Aparece após", ESPERAS, relogioApos, 0)};
+struct Grupo {
+  const char *nome;
+  Item *itens;
+  uint8_t n;
+};
+const Grupo GRUPOS[] = {{"Cliques", ITENS_CLIQUES, QTOS(ITENS_CLIQUES)},
+                        {"Knob", ITENS_KNOB, QTOS(ITENS_KNOB)},
+                        {"Tela", ITENS_TELA, QTOS(ITENS_TELA)},
+                        {"Relógio", ITENS_RELOGIO, QTOS(ITENS_RELOGIO)}};
 
 // ---- O que veio do PC ----
 enum Fase { DESCONECTADO, MANDEI_PROVA, LOGADO, COM_ESTADO };
@@ -122,6 +177,7 @@ unsigned long volMexidoEm = 0;  // knob girou: mostra o volume e ignora o do PC 
 bool volMexido = false;
 int cliques = 0;
 unsigned long cliqueEm = 0;
+bool relogioForcado = false;  // a ação "Relógio" dos cliques
 
 // ---- Knob ----
 volatile int passos = 0;
@@ -153,10 +209,10 @@ int giros() {
   int tecs = passos / PASSOS_POR_DETENTE;
   passos -= tecs * PASSOS_POR_DETENTE;
   interrupts();
-  return INVERTE_KNOB ? -tecs : tecs;
+  return aj.inverteKnob ? -tecs : tecs;
 }
 
-// Clique (ao soltar) ou segurou por SEGURAR_CONFIGURAR (uma vez; o soltar depois não conta).
+// Clique (ao soltar) ou segurou por SEGURAR_MENU (uma vez; o soltar depois não conta).
 Botao botao() {
   static bool antes = HIGH, longo = false;
   static unsigned long mudouEm = 0, apertouEm = 0;
@@ -171,7 +227,7 @@ Botao botao() {
       return CLIQUE;
     }
   }
-  if (antes == LOW && !longo && millis() - apertouEm > SEGURAR_CONFIGURAR) {
+  if (antes == LOW && !longo && millis() - apertouEm > SEGURAR_MENU) {
     longo = true;
     return LONGO;
   }
@@ -213,7 +269,7 @@ void rolando(const String &s, int y, int largura = 128) {
     return;
   }
   int ciclo = w + 30;
-  int x = -(int)((millis() / 40) % ciclo);  // 25 px/s
+  int x = -(int)((millis() / MS_POR_PX[aj.rolagem]) % ciclo);
   tela.setClipWindow(0, 0, largura, 64);
   tela.drawUTF8(x, y, s.c_str());
   tela.drawUTF8(x + ciclo, y, s.c_str());
@@ -227,18 +283,21 @@ String tempo(long ms) {
   return b;
 }
 
-// ---- Menus pelo knob (só no primeiro boot ou ao configurar de novo) ----
-// Lista: gira para escolher, clique confirma. Devolve o índice.
-int escolher(const String &titulo, const String opcoes[], int n) {
-  int sel = 0;
+// ---- Menus pelo knob ----
+// Lista: gira para escolher, clique confirma. Devolve o índice, ou -1 depois de [espera] ms
+// sem mexer (0: espera para sempre). "nome\tvalor" põe o valor na direita da linha.
+int escolher(const String &titulo, const String opcoes[], int n, int sel = 0, unsigned long espera = 0) {
   bool mudou = true;
+  unsigned long mexeuEm = millis();
   for (;;) {
     int g = giros();
     if (g) {
       sel = ((sel + g) % n + n) % n;
       mudou = true;
+      mexeuEm = millis();
     }
     if (botao() == CLIQUE) return sel;
+    if (espera && millis() - mexeuEm > espera) return -1;
     if (mudou) {
       mudou = false;
       tela.clearBuffer();
@@ -252,12 +311,15 @@ int escolher(const String &titulo, const String opcoes[], int n) {
           tela.drawBox(0, y, 128, 12);
           tela.setDrawColor(0);
         }
-        tela.drawUTF8(3, y + 9, opcoes[topo + i].c_str());
+        const String &o = opcoes[topo + i];
+        int tab = o.indexOf('\t');
+        tela.drawUTF8(3, y + 9, (tab < 0 ? o : o.substring(0, tab)).c_str());
+        if (tab >= 0) tela.drawUTF8(125 - tela.getUTF8Width(o.c_str() + tab + 1), y + 9, o.c_str() + tab + 1);
         tela.setDrawColor(1);
       }
       tela.sendBuffer();
     }
-    yield();
+    delay(1);
   }
 }
 
@@ -579,6 +641,122 @@ void configuraPelaPagina() {
 }
 #endif
 
+// ---- Ajustes e menu (segure o botão) ----
+unsigned long mandeiAjustesEm = 0;
+
+void aplicaAjustes() { tela.setDisplayRotation(aj.girar ? U8G2_R2 : U8G2_R0); }
+
+void padroes() {
+  for (const Grupo &g : GRUPOS)
+    for (int i = 0; i < g.n; i++) *g.itens[i].v = g.itens[i].padrao;
+  aplicaAjustes();
+}
+
+// "aj" do estado: o que o app guardou. Valor fora da lista fica como está.
+void leAjustes(JsonObjectConst o) {
+  // Logo depois do menu, os estados que chegaram durante ele ainda trazem os antigos.
+  if (o.isNull() || (mandeiAjustesEm && millis() - mandeiAjustesEm < 3000)) return;
+  for (const Grupo &g : GRUPOS)
+    for (int i = 0; i < g.n; i++) {
+      JsonVariantConst x = o[g.itens[i].chave];
+      if (x.is<uint8_t>() && x.as<uint8_t>() < g.itens[i].n) *g.itens[i].v = x.as<uint8_t>();
+    }
+  aplicaAjustes();
+}
+
+// Mudou no menu do botão: o app guarda (e manda de volta nos próximos estados).
+void mandaAjustes() {
+  if (fase != COM_ESTADO) return;
+  JsonDocument doc;
+  doc["t"] = "cmd";
+  doc["c"] = "ajustes";
+  JsonObject v = doc["v"].to<JsonObject>();
+  for (const Grupo &g : GRUPOS)
+    for (int i = 0; i < g.n; i++) v[g.itens[i].chave] = *g.itens[i].v;
+  manda(doc);
+  mandeiAjustesEm = millis();
+}
+
+// As opções, para o app montar a página de personalizar (sem saber quais são).
+void mandaMenu() {
+  JsonDocument doc;
+  doc["t"] = "cmd";
+  doc["c"] = "menu";
+  JsonArray gs = doc["g"].to<JsonArray>();
+  for (const Grupo &g : GRUPOS) {
+    JsonObject jg = gs.add<JsonObject>();
+    jg["n"] = g.nome;
+    JsonArray is = jg["i"].to<JsonArray>();
+    for (int i = 0; i < g.n; i++) {
+      const Item &it = g.itens[i];
+      JsonObject ji = is.add<JsonObject>();
+      ji["k"] = it.chave;
+      ji["n"] = it.nome;
+      ji["p"] = it.padrao;
+      JsonArray vs = ji["v"].to<JsonArray>();
+      for (int j = 0; j < it.n; j++) vs.add(it.valores[j]);
+    }
+  }
+  manda(doc);
+}
+
+// Uma tela de ajustes: cada linha mostra o valor; clique troca (dois valores) ou abre a lista.
+// false se o menu fechou sozinho.
+bool editaGrupo(const Grupo &g) {
+  String op[10];  // grupos e listas têm no máximo 9 linhas
+  for (int sel = 0;;) {
+    for (int i = 0; i < g.n; i++) op[i] = String(g.itens[i].nome) + '\t' + g.itens[i].valores[*g.itens[i].v];
+    op[g.n] = "Voltar";
+    sel = escolher(g.nome, op, g.n + 1, sel, ESPERA_MENU);
+    if (sel < 0) return false;
+    if (sel == g.n) return true;
+    Item &it = g.itens[sel];
+    if (it.n == 2) {
+      *it.v ^= 1;
+    } else {
+      String vals[10];
+      for (int i = 0; i < it.n; i++) vals[i] = it.valores[i];
+      int e = escolher(it.nome, vals, it.n, *it.v, ESPERA_MENU);
+      if (e < 0) return false;
+      *it.v = e;
+    }
+    aplicaAjustes();  // girar a tela já vale no menu
+  }
+}
+
+void menu() {
+  cliques = 0;
+  const Ajustes antes = aj;
+  String op[QTOS(GRUPOS) + 3];
+  int n = 0;
+  for (const Grupo &g : GRUPOS) op[n++] = g.nome;
+#ifndef TELA_BLE
+  op[n++] = "Conexão (USB/WiFi)";
+#endif
+  op[n++] = "Padrões de fábrica";
+  op[n++] = "Sair";
+  for (int sel = 0;;) {
+    sel = escolher("Menu", op, n, sel, ESPERA_MENU);
+    if (sel < 0 || sel == n - 1) break;
+    if (sel < (int)QTOS(GRUPOS)) {
+      if (!editaGrupo(GRUPOS[sel])) break;
+    } else if (sel == n - 2) {
+      const String sn[] = {"Não", "Sim, tudo ao padrão"};
+      int e = escolher("Padrões de fábrica?", sn, 2, 0, ESPERA_MENU);
+      if (e < 0) break;
+      if (e == 1) padroes();
+    } else {
+#ifndef TELA_BLE
+      mandaAjustes();  // configurar de novo reinicia a tela
+      perguntaReconfigurar();
+#endif
+    }
+  }
+  if (memcmp(&antes, &aj, sizeof aj)) mandaAjustes();
+  relogioForcado = false;
+  musicaEm = millis();  // volta para o player, não para o relógio
+}
+
 // ---- Bluetooth (ESP32) ----
 #ifdef TELA_BLE
 // O BKmasterplayer do celular conecta, escreve linhas de JSON (as mesmas da ponte USB)
@@ -591,13 +769,16 @@ const char *UUID_DA_TELA = "53d448a0-173e-4aff-b788-619755f6cece";
 NimBLECharacteristic *daTela;
 StreamBufferHandle_t chegou;  // o que o celular escreveu, até o loop() ler
 volatile bool bleLigado = false, bleCaiu = false;
+volatile uint16_t bleMtu = 23;  // o celular pede 247
 
 class AoConectar : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer *, NimBLEConnInfo &) override { bleLigado = true; }
   void onDisconnect(NimBLEServer *, NimBLEConnInfo &, int) override {
     bleLigado = false;
     bleCaiu = true;  // volta a anunciar sozinho
+    bleMtu = 23;
   }
+  void onMTUChange(uint16_t mtu, NimBLEConnInfo &) override { bleMtu = mtu; }
 };
 
 class AoEscrever : public NimBLECharacteristicCallbacks {
@@ -625,8 +806,9 @@ void ligaBle() {
 
 void mandaBle(const String &s) {
   if (!bleLigado) return;
-  for (size_t i = 0; i < s.length(); i += 20)  // 20 bytes cabem em qualquer MTU
-    daTela->notify((const uint8_t *)s.c_str() + i, std::min((size_t)20, s.length() - i));
+  const size_t pedaco = bleMtu - 3;  // cabe numa notificação
+  for (size_t i = 0; i < s.length(); i += pedaco)
+    daTela->notify((const uint8_t *)s.c_str() + i, std::min(pedaco, s.length() - i));
 }
 
 // % da bateria da tela; -1 sem bateria (a leitura fica perto de 0 V).
@@ -670,6 +852,25 @@ void comando(const char *c) {
   manda(doc);
 }
 
+// O que 1, 2 ou 3 cliques fazem (menu > Cliques).
+void acao(uint8_t a) {
+  static float antesDoMudo = 0.5f;
+  if (a == A_PAUSAR) comando("toggle");
+  else if (a == A_PROXIMA) comando("next");
+  else if (a == A_ANTERIOR) comando("previous");
+  else if (a == A_RELOGIO) relogioForcado = !relogioForcado;
+  else if (a == A_MUDO && fase == COM_ESTADO) {  // o volume vai pelo "vol" de sempre
+    if (vol > 0) {
+      antesDoMudo = vol;
+      vol = 0;
+    } else {
+      vol = antesDoMudo;
+    }
+    volMexidoEm = millis();
+    volMexido = true;
+  }
+}
+
 long posAgora() {
   if (!tocando) return pos;
   long p = pos + (long)(millis() - posEm);
@@ -707,8 +908,11 @@ void aoEstado(JsonDocument &doc) {
   ly2 = doc["ly2"] | "";
   t2 = doc["t2"] | -1L;
   batCelular = doc["bat"] | -1;
+  leAjustes(doc["aj"]);
   aviso = "";
+  bool chegou = fase != COM_ESTADO;
   fase = COM_ESTADO;
+  if (chegou) mandaMenu();
 }
 
 String avisoDoErro(const char *e) {
@@ -830,9 +1034,12 @@ void leUsb() {
 
 void lerKnob() {
   int tecs = giros();
-  if (tecs) musicaEm = millis();  // mexeu: sai do relógio
+  if (tecs) {  // mexeu: sai do relógio
+    musicaEm = millis();
+    relogioForcado = false;
+  }
   if (!tecs || fase != COM_ESTADO) return;
-  vol = constrain(vol + tecs * PASSO_VOLUME, 0.0f, 1.0f);
+  vol = constrain(vol + tecs * PASSO_VOLUME[aj.passo], 0.0f, 1.0f);
   volMexidoEm = millis();
   volMexido = true;
 }
@@ -853,6 +1060,7 @@ void mandaVolume() {
 // Bateria da tela (pilha) e do celular (celular) no canto direito, com a base da
 // letra em [base]. Devolve a largura usada (0 sem nenhuma).
 int desenhaBaterias(int base) {
+  if (!aj.baterias) return 0;
   tela.setFont(u8g2_font_4x6_tf);
   int x = 128;
   int tb = bateriaTela();
@@ -896,7 +1104,7 @@ void desenhaAviso() {
 #ifdef TELA_BLE
   centro("app: Aparelhos > Tela do carro", 63);
 #else
-  centro("segure o botão: configurar", 63);
+  centro("segure o botão: menu", 63);
 #endif
   desenhaBaterias(6);
 }
@@ -918,19 +1126,22 @@ void desenhaLetra() {
   bool passou = t2 >= 0 && posAgora() >= t2;
   const String &agora = passou ? ly2 : ly;
   const String texto = agora.length() ? agora : String("~ ~ ~");
-  // Só a frase atual, inteira: até 3 linhas na fonte normal, senão até 4 na menor.
-  // Quebrada só quando muda: a tela redesenha 10 vezes por segundo.
+  // Só a frase atual, inteira: até 3 linhas na fonte normal, senão até 4 na menor
+  // (ou sempre uma delas, pelo ajuste "Letra"). Quebrada só quando muda: a tela
+  // redesenha 10 vezes por segundo.
   static String quebrada;
   static String linhas[4];
   static int n = 0;
   static const uint8_t *f = nullptr;
-  if (texto != quebrada || !f) {
+  static uint8_t modo = 0;
+  if (texto != quebrada || !f || modo != aj.letra) {
     quebrada = texto;
+    modo = aj.letra;
     Alfabeto a = alfabeto(texto);
-    f = fonte(a, true);
+    f = fonte(a, aj.letra != 2);
     tela.setFont(f);
     n = quebra(texto, linhas, 4);
-    if (n > 3 && fonte(a, false) != f) {
+    if (aj.letra == 0 && n > 3 && fonte(a, false) != f) {
       f = fonte(a, false);
       tela.setFont(f);
       n = quebra(texto, linhas, 4);
@@ -945,37 +1156,31 @@ void desenhaLetra() {
   for (int k = 0; k < n; k++) centro(linhas[k], y + k * alto);
 }
 
-// Relógio: 10 s sem música, se já sabe a hora e não há aviso que precise ser lido
-// (chave errada, app velho…). "Abra o BKmasterplayer" não é um desses.
+// Relógio: depois do tempo do menu sem música (ou pelo clique de "Relógio"), se já sabe a
+// hora e não há aviso que precise ser lido (chave errada, app velho…).
+// "Abra o BKmasterplayer" não é um desses.
 bool mostraRelogio() {
-  if (!horaBase || millis() - musicaEm < RELOGIO_APOS) return false;
+  unsigned long apos = RELOGIO_APOS[aj.relogioApos];
+  if (!horaBase || (!relogioForcado && (!apos || millis() - musicaEm < apos))) return false;
   return fase == COM_ESTADO || !aviso.length() || aviso == avisoDoErro("player");
 }
 
-const char *const DIAS[] = {"dom", "seg", "ter", "qua", "qui", "sex", "sáb"};
-const char *const MESES[] = {"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"};
-
-// Dígitos de 7 segmentos (26 px cada; a fonte avança 32, larga demais para "88:88"),
-// dois pontos piscando, uma linha que enche a cada minuto e a data embaixo.
 void desenhaRelogio() {
   time_t agora = horaBase + (millis() - horaEm) / 1000;
   struct tm t;
   gmtime_r(&agora, &t);  // gmtime: a hora já veio no fuso daqui
-  char hhmm[5];
-  snprintf(hhmm, sizeof hhmm, "%02d%02d", t.tm_hour, t.tm_min);
-  tela.setFont(u8g2_font_7Segments_26x42_mn);
-  const int x[] = {1, 29, 73, 101};
-  for (int i = 0; i < 4; i++) tela.drawGlyph(x[i], 43, hhmm[i]);
-  if (t.tm_sec % 2 == 0) {
-    tela.drawBox(61, 13, 5, 5);
-    tela.drawBox(61, 26, 5, 5);
-  }
-  tela.drawHLine(0, 47, (t.tm_sec + 1) * 128 / 60);
-  int b = desenhaBaterias(62);
-  char data[20];
-  snprintf(data, sizeof data, "%s, %d de %s", DIAS[t.tm_wday], t.tm_mday, MESES[t.tm_mon]);
-  tela.setFont(u8g2_font_6x10_tf);
-  tela.drawUTF8((128 - b - tela.getUTF8Width(data)) / 2, 62, data);
+  relogio(aj.tema, t, desenhaBaterias(62));
+}
+
+// Disquinho de 7 px que gira enquanto toca, devagar como um LP (a tela borra o que corre).
+void desenhaDisco(int cx, int cy) {
+  static const int8_t risco[8][2] = {{0, -2}, {1, -1}, {2, 0}, {1, 1}, {0, 2}, {-1, 1}, {-2, 0}, {-1, -1}};
+  const int8_t *r = risco[tocando ? millis() / 250 % 8 : 0];
+  tela.drawDisc(cx, cy, 3);
+  tela.setDrawColor(0);
+  tela.drawPixel(cx, cy);
+  tela.drawLine(cx + r[0] / 2, cy + r[1] / 2, cx + r[0], cy + r[1]);
+  tela.setDrawColor(1);
 }
 
 void desenha() {
@@ -997,12 +1202,23 @@ void desenha() {
     desenhaLetra();
     // Barra de progresso + tempo.
     tela.setFont(u8g2_font_4x6_tf);
-    String t = String(tocando ? "" : "|| ") + tempo(posAgora()) + "/" + tempo(dur);
+    String t = String(tocando ? "" : "|| ") +
+               (aj.tempo ? "-" + tempo(max(0L, dur - posAgora())) : tempo(posAgora()) + "/" + tempo(dur));
     int w = tela.getUTF8Width(t.c_str());
-    int largura = 128 - w - 3;
-    tela.drawFrame(0, 57, largura, 6);
-    if (dur > 0) tela.drawBox(0, 57, (int)((long long)largura * posAgora() / dur), 6);
+    int x0 = 0;
+    if (aj.disco) {
+      desenhaDisco(3, 60);
+      x0 = 9;
+    }
+    int largura = 128 - w - 3 - x0;
+    tela.drawFrame(x0, 57, largura, 6);
+    if (dur > 0) tela.drawBox(x0, 57, (int)((long long)largura * posAgora() / dur), 6);
     tela.drawUTF8(128 - w, 63, t.c_str());
+  }
+  if (aj.cores) {  // inverte tudo: fundo aceso
+    tela.setDrawColor(2);
+    tela.drawBox(0, 0, 128, 64);
+    tela.setDrawColor(1);
   }
   tela.sendBuffer();
 }
@@ -1020,6 +1236,7 @@ void setup() {
   // Depois do begin: o SPI toma o D6 como MISO, que a tela não usa.
   pinMode(PINO_BUZZER, OUTPUT);
   digitalWrite(PINO_BUZZER, LOW);
+  padroes();  // até o app mandar os dele
 
 #ifdef TELA_BLE
   cfg.modo = MODO_BLE;
@@ -1055,16 +1272,14 @@ void loop() {
 
   Botao b = botao();
   if (b == LONGO) {
-#ifndef TELA_BLE
-    perguntaReconfigurar();
-#endif
+    menu();
   } else if (b == CLIQUE) {
     cliques++;
     cliqueEm = musicaEm = millis();
   }
   if (fase == COM_ESTADO && tocando) musicaEm = millis();
-  if (cliques && millis() - cliqueEm > JANELA_CLIQUES) {  // 1 clique pausa, 2 próxima, 3 anterior
-    comando(cliques == 1 ? "toggle" : cliques == 2 ? "next" : "previous");
+  if (cliques && millis() - cliqueEm > JANELA_CLIQUES) {
+    acao(aj.clique[min(cliques, 3) - 1]);
     cliques = 0;
   }
   lerKnob();

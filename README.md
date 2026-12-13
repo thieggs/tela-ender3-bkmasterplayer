@@ -11,8 +11,10 @@ Também tem a [versão do carro](#versão-do-carro-esp32--bluetooth): a mesma te
 - Mostra a **barra de progresso** com o tempo (ex.: `1:42/5:55`); aparece `||` quando pausado.
 - A troca de linha da letra é feita pela própria tela na hora certa: o PC manda a linha atual, as duas seguintes e quando a próxima começa.
 - O volume controlado é o **do player**, não o volume geral do sistema.
+- Um **disquinho** gira no canto da barra enquanto toca.
+- **Personalizável** pelo app (Configurações > Aparelhos > Personalizar a tela) ou pelo menu do botão: veja [Personalizar](#personalizar).
 - Letra e título em **russo, japonês e coreano** também aparecem: a tela troca de fonte sozinha (o japonês, sem espaços, quebra entre as letras). Chinês simplificado sem kanji japonês igual, grego, árabe e outros alfabetos ainda ficam em branco.
-- **Relógio:** depois de 10 s sem música tocando, a tela vira um relógio digital com a data. A música tocou, ou mexeu no knob, volta o player. A hora vem do app (BKmasterplayer com o relógio da tela) e, pela USB, também da ponte, então funciona mesmo com o app fechado. Avisos que precisam ser lidos (chave errada, app desatualizado) continuam na tela.
+- **Relógio:** depois de 10 s sem música tocando (dá para mudar), a tela vira um relógio com a data, em 4 temas: Digital (7 segmentos), Moderno, Analógico (ponteiros) e Segundos. A música tocou, ou mexeu no knob, volta o player. A hora vem do app (BKmasterplayer com o relógio da tela) e, pela USB, também da ponte, então funciona mesmo com o app fechado. Avisos que precisam ser lidos (chave errada, app desatualizado) continuam na tela.
 
 ### Controles do knob
 
@@ -22,7 +24,32 @@ Também tem a [versão do carro](#versão-do-carro-esp32--bluetooth): a mesma te
 | 1 clique | Play/pausa |
 | 2 cliques | Próxima |
 | 3 cliques | Anterior |
-| Segurar 3 s | Configurar de novo |
+| Segurar 2 s | Menu (ver [Personalizar](#personalizar)) |
+
+O que cada clique faz dá para trocar: pausar, próxima, anterior, mudo, mostrar o relógio ou nada.
+
+### Personalizar
+
+As escolhas ficam guardadas no **BKmasterplayer**, não na tela: ela manda a lista das opções quando conecta e recebe as escolhas junto com a música. Trocou no app, chega na tela na hora. No celular vale para a tela do carro; no PC, para a tela da Ender 3. Precisa do BKmasterplayer 1.8.6 ou mais novo; com um mais velho, a tela usa os padrões.
+
+Dá para mudar no app (**Configurações > Aparelhos > Personalizar a tela**, aparece depois que a tela ligou uma vez) ou na própria tela: **segure o botão 2 s**, gire para escolher e clique. O menu fecha sozinho depois de 30 s parado.
+
+| Grupo | Opção | Valores (padrão primeiro) |
+|-------|-------|---------------------------|
+| Cliques | 1, 2 e 3 cliques | Pausar / Próxima / Anterior, Mudo, Relógio, Nada |
+| Knob | Inverter giro | sim, não |
+| Knob | Volume por tec | 2%, 1%, 5% |
+| Tela | Disquinho | sim, não |
+| Tela | Letra | automática, grande (até 3 linhas), pequena (até 4) |
+| Tela | Tempo | decorrido (`1:42/5:55`), restante (`-4:13`) |
+| Tela | Rolagem | normal, devagar, rápida |
+| Tela | Baterias | sim, não (versão do carro) |
+| Tela | Cores | normais, invertidas (fundo aceso) |
+| Tela | Girar 180° | não, sim (tela montada de cabeça para baixo) |
+| Relógio | Tema | Digital, Moderno, Analógico, Segundos |
+| Relógio | Aparece após | 10 s, 30 s, 1 min, 5 min, nunca |
+
+No ESP8266 o menu também tem **Conexão (USB/WiFi)**, para configurar de novo. Mudou na tela sem estar conectada? Vale até ela ligar no app, que manda as escolhas dele.
 
 ### Mensagens que a tela pode mostrar
 
@@ -147,7 +174,7 @@ Versão do carro no Arduino IDE: core **esp32** (Espressif, já vem no gerenciad
 
 **Privacidade:** a senha da conta não fica guardada. A tela guarda só a chave derivada dela (PBKDF2, igual ao app). A página só existe durante a configuração e é HTTP na rede local.
 
-**Configurar de novo:** segure o botão do knob por 3 s com a tela ligada e escolha `Sim, configurar`.
+**Configurar de novo:** segure o botão do knob por 2 s, escolha `Conexão (USB/WiFi)` e depois `Sim, configurar`.
 
 ## Sem knob / configuração fixa
 
@@ -259,12 +286,13 @@ Ajustes ficam no topo do `tela_knob/tela_knob.ino`:
 | Constante | Valor padrão | Quando mexer |
 |-----------|--------------|--------------|
 | `PASSOS_POR_DETENTE` | `4` | Volume pulando de 4 em 4, ou sem mexer → ajuste |
-| `INVERTE_KNOB` | `true` | Volume subindo para o lado errado → troque para `false` |
-| `PASSO_VOLUME` | `0.02` | Tamanho do passo de volume |
+| `INVERTE_KNOB` | `true` | Padrão de "Inverter giro" (o menu e o app trocam) |
 | `JANELA_CLIQUES` | `400` (ms) | Tempo para juntar 1, 2 ou 3 cliques |
-| `SEGURAR_CONFIGURAR` | `3000` (ms) | Tempo de segurar para configurar de novo |
+| `SEGURAR_MENU` | `2000` (ms) | Tempo de segurar para abrir o menu |
+| `ESPERA_MENU` | `30000` (ms) | Menu parado esse tempo fecha sozinho |
 | `CLOCK_TELA` | `1000000` | Tela com lixo → `600000` |
-| `RELOGIO_APOS` | `10000` (ms) | Tempo sem música até aparecer o relógio |
+
+Os outros (passo do volume, relógio, cliques…) estão em [Personalizar](#personalizar).
 
 **Buzzer no D6:** fica reservado e quieto. Pelo jeito que o Marlin usa, deve ser ativo (HIGH apita). Exemplo de bipe:
 
@@ -296,6 +324,11 @@ bash testes/teste_bateria.sh
 Confere a conta da % da bateria da versão do carro (`tela_knob/bateria.h`).
 
 ```bash
+bash testes/teste_relogio.sh [pasta]
+```
+Desenha os 4 temas do relógio (`tela_knob/relogio.h`) no PC, a cada minuto do dia e com as datas mais largas, e confere que nada sai cortado nem pisa nas baterias. Com uma pasta, salva lá uma imagem `.pbm` de cada tema.
+
+```bash
 python3 -m unittest discover -s pc
 ```
 Testa a ponte contra um player falso. Precisa de `pyserial websocket-client websockets`.
@@ -306,17 +339,17 @@ Testa a ponte contra um player falso. Precisa de `pyserial websocket-client webs
 |---------------|-------------|
 | Esperando a ponte USB no PC | Ponte não está rodando: `systemctl --user status tela-knob-ponte` |
 | Abra o BKmasterplayer no PC | App fechado, sem login, ou com o Connect desligado. No WiFi, verifique se o firewall não bloqueia a porta TCP 47800 |
-| A chave do Connect não bateu | Usuário/senha usados na chave não são os do login do app. USB: rode `--configurar` de novo. WiFi: segure 3 s e configure de novo |
+| A chave do Connect não bateu | Usuário/senha usados na chave não são os do login do app. USB: rode `--configurar` de novo. WiFi: segure 2 s > Conexão e configure de novo |
 | Entre de novo na conta no PC | O app precisa de login de novo |
 | Atualize o BKmasterplayer | Versão do app sem o modo da tela |
-| Conectando no WiFi parado | Rede 5 GHz ou senha errada. Segure 3 s para configurar de novo |
+| Conectando no WiFi parado | Rede 5 GHz ou senha errada. Segure 2 s > Conexão para configurar de novo |
 | Tela com lixo | Baixe `CLOCK_TELA` |
 | Volume no sentido errado | Use `INVERTE_KNOB` |
 
 ## Estrutura
 
 ```
-tela_knob/                  firmware (tela_knob.ino, chave.h, texto.h, bateria.h, config.exemplo.h)
+tela_knob/                  firmware (tela_knob.ino, chave.h, texto.h, relogio.h, bateria.h, config.exemplo.h)
 pc/                         ponte USB (ponte_usb.py, instalar.sh,
                             tela-knob-ponte.service, test_ponte.py)
 scripts/pio_ponte.py        hook do PlatformIO
