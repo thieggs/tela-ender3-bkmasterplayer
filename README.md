@@ -211,7 +211,7 @@ Ajustes ficam no topo do `tela_knob/tela_knob.ino`:
 | Constante | Valor padrão | Quando mexer |
 |-----------|--------------|--------------|
 | `PASSOS_POR_DETENTE` | `4` | Volume pulando de 4 em 4, ou sem mexer → ajuste |
-| `INVERTE_KNOB` | `false` | Volume subindo para o lado errado → `true` |
+| `INVERTE_KNOB` | `true` | Volume subindo para o lado errado → troque para `false` |
 | `PASSO_VOLUME` | `0.02` | Tamanho do passo de volume |
 | `JANELA_CLIQUES` | `400` (ms) | Tempo para juntar 1, 2 ou 3 cliques |
 | `SEGURAR_CONFIGURAR` | `3000` (ms) | Tempo de segurar para configurar de novo |

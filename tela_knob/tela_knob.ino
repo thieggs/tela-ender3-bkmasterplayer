@@ -40,7 +40,7 @@
 
 // ---- Calibração (ajuste na bancada) ----
 const int PASSOS_POR_DETENTE = 4;              // pulsos do encoder por "tec" do knob
-const bool INVERTE_KNOB = false;               // volume subindo para o lado errado? true
+const bool INVERTE_KNOB = true;                // assim o kit da Ender 3 sobe o volume girando para a direita; sentido errado? troque
 const float PASSO_VOLUME = 0.02;               // 2% por tec
 const unsigned long JANELA_CLIQUES = 400;      // ms para juntar 1, 2 ou 3 cliques
 const unsigned long SEGURAR_CONFIGURAR = 3000; // ms segurando o botão para configurar de novo
