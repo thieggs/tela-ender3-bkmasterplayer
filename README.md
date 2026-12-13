@@ -12,7 +12,7 @@ Também tem a [versão do carro](#versão-do-carro-esp32--bluetooth): a mesma te
 - A troca de linha da letra é feita pela própria tela na hora certa: o PC manda a linha atual, as duas seguintes e quando a próxima começa.
 - O volume controlado é o **do player**, não o volume geral do sistema.
 - Um **disquinho** gira no canto da barra enquanto toca.
-- **Personalizável** pelo app (Configurações > Aparelhos e Festa > Personalizar a tela) ou pelo menu do botão: veja [Personalizar](#personalizar). Relógio e tela de música do seu jeito, com imagens, por [arquivo](#personalizar-com-arquivo).
+- **Personalizável** pelo app (Configurações > Tela com knob) ou pelo menu do botão: veja [Personalizar](#personalizar). Relógio e tela de música do seu jeito, com imagens, por [arquivo](#personalizar-com-arquivo).
 - Letra e título em **russo, japonês e coreano** também aparecem: a tela troca de fonte sozinha (o japonês, sem espaços, quebra entre as letras). Chinês simplificado sem kanji japonês igual, grego, árabe e outros alfabetos ainda ficam em branco.
 - **Relógio:** depois de 10 s sem música tocando (dá para mudar), a tela vira um relógio com a data, em 4 temas: Digital (7 segmentos), Moderno, Analógico (ponteiros) e Segundos. A música tocou, ou mexeu no knob, volta o player. A hora vem do app (BKmasterplayer com o relógio da tela) e, pela USB, também da ponte, então funciona mesmo com o app fechado. Avisos que precisam ser lidos (chave errada, app desatualizado) continuam na tela.
 
@@ -32,7 +32,7 @@ O que cada clique faz dá para trocar: pausar, próxima, anterior, mudo, mostrar
 
 As escolhas ficam guardadas no **BKmasterplayer**, não na tela: ela manda a lista das opções quando conecta e recebe as escolhas junto com a música. Trocou no app, chega na tela na hora. No celular vale para a tela do carro; no PC, para a tela da Ender 3. Precisa do BKmasterplayer 1.8.6 ou mais novo; com um mais velho, a tela usa os padrões.
 
-Dá para mudar no app (**Configurações > Aparelhos e Festa > Personalizar a tela**, aparece depois que a tela ligou uma vez) ou na própria tela: **segure o botão 2 s**, gire para escolher e clique. O menu fecha sozinho depois de 30 s parado.
+Dá para mudar no app (**Configurações > Tela com knob**; as opções aparecem depois que a tela ligou uma vez) ou na própria tela: **segure o botão 2 s**, gire para escolher e clique. O menu fecha sozinho depois de 30 s parado.
 
 | Grupo | Opção | Valores (padrão primeiro) |
 |-------|-------|---------------------------|
@@ -63,7 +63,7 @@ Um arquivo `.bktela.json` redesenha o **relógio** e/ou a **tela de música** co
 - **No app**: Personalizar a tela > **Criar no app** (ou **Editar** num arquivo). A prévia usa a música que está tocando; se o arquivo está em uso, cada mudança chega na tela.
 - **À mão**, no formato abaixo. Os exemplos estão em [`exemplos/`](exemplos/) (e no app, em **Exemplos**).
 
-**Usar:** no app, **Configurações > Aparelhos e Festa > Personalizar a tela > Adicionar arquivo** (ou **Colar texto copiado**) e toque nele. **Padrão** volta ao desenho de fábrica. Pelo menu ⋮ de cada um: editar, exportar (para guardar ou mandar para alguém) e apagar.
+**Usar:** no app, **Configurações > Tela com knob > Adicionar arquivo** (ou **Colar texto copiado**) e toque nele. **Padrão** volta ao desenho de fábrica. Pelo menu ⋮ de cada um: editar, exportar (para guardar ou mandar para alguém) e apagar.
 
 Precisa do firmware desta versão na tela (grave pelo PlatformIO ou pela Arduino IDE), do BKmasterplayer 1.8.7 ou mais novo e, na Ender 3 pela USB, da ponte nova: rode `bash pc/instalar.sh` de novo (a antiga não repassa o arquivo).
 
@@ -296,7 +296,7 @@ Sem serviço automático nesse caso. No Windows, passe a porta à mão: `python 
 
 ## Versão do carro (ESP32 + Bluetooth)
 
-A mesma tela, agora num ESP32 com bateria, ligada por Bluetooth ao BKmasterplayer do celular (**Android**, versão com "Tela do carro" em Configurações > Aparelhos). Mostra música, letra e progresso como a do PC e, no canto direito, a bateria da tela (ícone de pilha) e a do celular (ícone de celular). O knob funciona igual.
+A mesma tela, agora num ESP32 com bateria, ligada por Bluetooth ao BKmasterplayer do celular (**Android**, versão com "Tela do carro" em Configurações > Tela com knob). Mostra música, letra e progresso como a do PC e, no canto direito, a bateria da tela (ícone de pilha) e a do celular (ícone de celular). O knob funciona igual.
 
 ### Peças
 
@@ -328,7 +328,7 @@ O step-up entra no **BAT** da placa (depois da chave) e no GND. Valem os mesmos 
 
 1. Grave com o ambiente `env:esp32` (ver [Gravar o firmware](#gravar-o-firmware)).
 2. Ligue a tela: aparece "Abra o BKmasterplayer no celular".
-3. No celular: **Configurações > Aparelhos > Tela do carro**, toque e escolha a "Tela BK" da lista (o app pede Bluetooth e localização para procurar).
+3. No celular: **Configurações > Tela com knob > Tela do carro**, toque e escolha a "Tela BK" da lista (o app pede Bluetooth e localização para procurar).
 
 Pronto: daí em diante o celular conecta sozinho sempre que a tela liga, com o app aberto ou tocando em segundo plano. A tela não tem menu nem configuração; segurar o botão não faz nada nela.
 
