@@ -222,6 +222,49 @@ export function discoEm(t, cx, cy, r, gira, ms) {
   t.setDrawColor(1);
 }
 
+// Golfinho de 16x12 subindo, no alto e descendo (XBM: bit 0 = pixel da esquerda).
+const GOLFINHO = [
+  [0x00, 0xc0, 0x00, 0x70, 0x30, 0x78, 0x60, 0x7f, 0xc0, 0x7f, 0xe0, 0x3f, 0xf0, 0x1f, 0xf8, 0x17, 0xfc, 0x10, 0x7d, 0x00, 0x0e, 0x00, 0x05, 0x00],
+  [0x00, 0x00, 0x00, 0x00, 0x80, 0x01, 0xc0, 0x01, 0xf1, 0x1f, 0xfb, 0x7f, 0xfe, 0xff, 0xf3, 0x3f, 0x01, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+  [0x05, 0x00, 0x0e, 0x00, 0x7d, 0x0c, 0xf8, 0x0d, 0xf0, 0x1f, 0xe0, 0x3f, 0xc0, 0x7f, 0x80, 0x7f, 0x00, 0x7d, 0x00, 0x79, 0x00, 0x70, 0x00, 0xc0],
+];
+
+// Onda da água (0 a 2 px abaixo da superfície) na coluna [c].
+function ondaEm(c, pos) {
+  const q = (c + div(pos, 50)) % 12;
+  return div(q < 6 ? q : 12 - q, 3);
+}
+
+// Música sem letra (ajuste "Sem letra"): barras de som ou um golfinho pulando nas ondas.
+// Andam com a posição da música, então param na pausa. Não são o som de verdade.
+function semLetraEm(t, e, x, y, w, h) {
+  const pos = e.pos;
+  if (e.semLetra === 1) {
+    const n = div(w, 6), x0 = x + div(w - n * 6 + 2, 2);
+    const k = div(pos, 120);
+    for (let i = 0; i < n; i++) {
+      // Duas ondas triangulares de velocidades diferentes por barra: sobe e desce sem padrão.
+      let a = (k * (i * 7 % 5 + 2) + i * 11) % 32, b = (k * (i * 3 % 4 + 1) + i * 5) % 22;
+      a = a < 16 ? a : 31 - a;
+      b = b < 11 ? b : 21 - b;
+      const alto = e.tocando ? 1 + div((a + b) * (h - 2), 25) : 1;
+      t.drawBox(x0 + i * 6, y + h - alto, 4, alto);
+    }
+    return;
+  }
+  const agua = y + h - 4, vao = w - 16;
+  if (vao < 1 || h < 16) return;
+  // Pulos inteiros na largura: some embaixo d'água na volta, sem pular de lado.
+  const pulos = div(vao, 48) ? div(vao, 48) : 1, L = div(vao, pulos);
+  const s = div(pos, 30) % (pulos * L), p = s % L;
+  const topo = agua - div((h - 5) * 4 * p * (L - p), L * L);  // no alto, 1 px abaixo da caixa
+  const g = GOLFINHO[div(p * 3, L)];
+  for (let c = 0; c < w; c++) t.drawPixel(x + c, agua + ondaEm(c, pos));
+  for (let j = 0; j < 12; j++)
+    for (let i = 0; i < 16; i++)
+      if (((g[j * 2 + (i >> 3)] >> (i & 7)) & 1) && topo + j < agua + ondaEm(s + i, pos)) t.drawPixel(x + s + i, topo + j);
+}
+
 function linhasQueCabem(t, h, teto) {
   const alto = t.getMaxCharHeight() + 1;
   const n = div(h + (alto >> 1), alto);
@@ -273,6 +316,10 @@ export function letraNaCaixa(t, e, x, y, w, h) {
     return;
   }
   if (e.lyr !== 'sync') {
+    if (e.semLetra && e.lyr !== 'wait') { // "none" e "plain": não há frase para mostrar
+      semLetraEm(t, e, x, y, w, h);
+      return;
+    }
     const m = e.lyr === 'plain' ? 'letra sem sincronia' : e.lyr === 'wait' ? 'buscando letra...' : 'sem letra';
     t.drawUTF8(x + div(w - t.getUTF8Width(m), 2), y + div(h - 2, 2), m);
     return;

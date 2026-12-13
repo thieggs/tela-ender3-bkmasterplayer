@@ -45,6 +45,7 @@ Dá para mudar no app (**Configurações > Tela com knob**; as opções aparecem
 | Knob | Volume por tec | 2%, 1%, 5% |
 | Tela | Disquinho | sim, não |
 | Tela | Letra | automática, grande (até 3 linhas), pequena (até 4) |
+| Tela | Sem letra | aviso, barras, golfinho: o que aparece no lugar da letra quando a música não tem letra (ou só tem sem sincronia). As barras e o golfinho andam com a música e param na pausa; não são o som de verdade. |
 | Tela | Tempo | decorrido (`1:42/5:55`), restante (`-4:13`) |
 | Tela | Rolagem | normal, devagar, rápida |
 | Tela | Baterias | sim, não (versão do carro) |
@@ -92,7 +93,7 @@ Até **6000 bytes** (o que cabe na memória do ESP8266). A tela tem 128×64: `x`
 | Elemento (`e`) | Campos (padrão) |
 |----------------|-----------------|
 | `texto` | `t` texto com marcadores; `f` fonte (`6x10`); `x` (0), `y` linha de base (10); `w` largura: alinha dentro dela e **rola** se não couber; `al` `e`/`c`/`d`: sem `w`, diz se `x` é o começo, o meio ou o fim |
-| `letra` | a frase atual da letra (ou o volume, ao girar o knob) centralizada na caixa `x` `y` `w` (128) `h` (36) |
+| `letra` | a frase atual da letra (ou o volume, ao girar o knob) centralizada na caixa `x` `y` `w` (128) `h` (36); sem letra, mostra o que o ajuste "Sem letra" escolher (`anim`) |
 | `barra` | `x` `y` `w` `h`; `de` `musica` (andamento) / `seg` (segundos do minuto) / `vol`; `borda` 1/0 |
 | `disco` | disquinho que gira tocando: centro `x` `y`, raio `r` (3) |
 | `baterias` | a da tela e a do celular: `x` borda direita (128), `y` linha de base |

@@ -19,6 +19,7 @@ struct Estado {
   bool mostraVolume;              // girou o knob agora há pouco
   uint8_t letra;                  // ajuste "Letra": 0 automática, 1 grande, 2 pequena
   uint8_t msPorPx;                // ajuste "Rolagem"
+  uint8_t semLetra;               // ajuste "Sem letra": 0 aviso, 1 barras, 2 golfinho
 };
 
 // ---- Peças que a tela padrão também usa ----
@@ -61,6 +62,52 @@ void discoEm(int cx, int cy, int r, bool gira, unsigned long ms) {
   tela.setDrawColor(1);
 }
 
+// Golfinho de 16x12 subindo, no alto e descendo (XBM: bit 0 = pixel da esquerda).
+const uint8_t GOLFINHO[3][24] = {
+    {0x00, 0xc0, 0x00, 0x70, 0x30, 0x78, 0x60, 0x7f, 0xc0, 0x7f, 0xe0, 0x3f,
+     0xf0, 0x1f, 0xf8, 0x17, 0xfc, 0x10, 0x7d, 0x00, 0x0e, 0x00, 0x05, 0x00},
+    {0x00, 0x00, 0x00, 0x00, 0x80, 0x01, 0xc0, 0x01, 0xf1, 0x1f, 0xfb, 0x7f,
+     0xfe, 0xff, 0xf3, 0x3f, 0x01, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+    {0x05, 0x00, 0x0e, 0x00, 0x7d, 0x0c, 0xf8, 0x0d, 0xf0, 0x1f, 0xe0, 0x3f,
+     0xc0, 0x7f, 0x80, 0x7f, 0x00, 0x7d, 0x00, 0x79, 0x00, 0x70, 0x00, 0xc0}};
+
+// Onda da água (0 a 2 px abaixo da superfície) na coluna [c].
+int ondaEm(int c, long t) {
+  int q = (int)((c + t / 50) % 12);
+  return (q < 6 ? q : 12 - q) / 3;
+}
+
+// Música sem letra (ajuste "Sem letra"): barras de som ou um golfinho pulando nas ondas.
+// Andam com a posição da música, então param na pausa. Não são o som de verdade: o app não
+// manda o áudio. Só pontos e caixas: valem na cor do elemento, como o resto.
+void semLetraEm(const Estado &e, int x, int y, int w, int h) {
+  long t = e.pos;
+  if (e.semLetra == 1) {
+    int n = w / 6, x0 = x + (w - n * 6 + 2) / 2;
+    long k = t / 120;
+    for (int i = 0; i < n; i++) {
+      // Duas ondas triangulares de velocidades diferentes por barra: sobe e desce sem padrão.
+      int a = (int)((k * (i * 7 % 5 + 2) + i * 11) % 32), b = (int)((k * (i * 3 % 4 + 1) + i * 5) % 22);
+      a = a < 16 ? a : 31 - a;
+      b = b < 11 ? b : 21 - b;
+      int alto = e.tocando ? 1 + (a + b) * (h - 2) / 25 : 1;
+      tela.drawBox(x0 + i * 6, y + h - alto, 4, alto);
+    }
+    return;
+  }
+  int agua = y + h - 4, vao = w - 16;
+  if (vao < 1 || h < 16) return;
+  // Pulos inteiros na largura: some embaixo d'água na volta, sem pular de lado.
+  int pulos = vao / 48 ? vao / 48 : 1, L = vao / pulos;
+  int s = (int)(t / 30 % (pulos * L)), p = s % L;
+  int topo = agua - (h - 5) * 4 * p * (L - p) / (L * L);  // no alto, 1 px abaixo da caixa
+  const uint8_t *g = GOLFINHO[p * 3 / L];
+  for (int c = 0; c < w; c++) tela.drawPixel(x + c, agua + ondaEm(c, t));
+  for (int j = 0; j < 12; j++)
+    for (int i = 0; i < 16; i++)
+      if ((g[j * 2 + i / 8] >> (i % 8) & 1) && topo + j < agua + ondaEm(s + i, t)) tela.drawPixel(x + s + i, topo + j);
+}
+
 // Quantas linhas da fonte atual cabem em [h] px, até [teto].
 int linhasQueCabem(int h, int teto) {
   int alto = tela.getMaxCharHeight() + 1;
@@ -83,6 +130,10 @@ void letraNaCaixa(const Estado &e, int x, int y, int w, int h) {
     return;
   }
   if (strcmp(e.lyr, "sync")) {
+    if (e.semLetra && strcmp(e.lyr, "wait")) {  // "none" e "plain": não há frase para mostrar
+      semLetraEm(e, x, y, w, h);
+      return;
+    }
     const char *m = !strcmp(e.lyr, "plain") ? "letra sem sincronia" : !strcmp(e.lyr, "wait") ? "buscando letra..." : "sem letra";
     tela.drawUTF8(x + (w - tela.getUTF8Width(m)) / 2, y + (h - 2) / 2, m);
     return;

@@ -9,7 +9,7 @@ const ACOES = ['Pausar', 'Próxima', 'Anterior', 'Mudo', 'Relógio', 'Nada', 'Me
 const AJUSTES = [
   ['Cliques', [['c1', '1 clique', ACOES], ['c2', '2 cliques', ACOES], ['c3', '3 cliques', ACOES]]],
   ['Knob', [['inv', 'Inverter giro', NAO_SIM], ['vol', 'Volume por tec', ['1%', '2%', '5%']]]],
-  ['Tela', [['disco', 'Disquinho', NAO_SIM], ['letra', 'Letra', ['automática', 'grande', 'pequena']],
+  ['Tela', [['disco', 'Disquinho', NAO_SIM], ['letra', 'Letra', ['automática', 'grande', 'pequena']], ['anim', 'Sem letra', ['aviso', 'barras', 'golfinho']],
     ['tempo', 'Tempo', ['decorrido', 'restante']], ['rolar', 'Rolagem', ['devagar', 'normal', 'rápida']],
     ['bat', 'Baterias', NAO_SIM], ['cores', 'Cores', ['normais', 'invertidas']], ['girar', 'Girar 180°', NAO_SIM]]],
   ['Relógio', [['tema', 'Tema', ['Digital', 'Moderno', 'Analógico', 'Segundos']], ['rel', 'Aparece após', ['10 s', '30 s', '1 min', '5 min', 'nunca']]]],
@@ -64,7 +64,7 @@ function estado() {
     hora: { ano: d.getFullYear(), mes: d.getMonth() + 1, dia: d.getDate(), hora: d.getHours(), min: d.getMinutes(), seg: d.getSeconds(), semana: d.getDay() },
     ms: amostra.ms, tocando: amostra.tocando, titulo: amostra.titulo, artista: amostra.artista, frase: amostra.frase,
     pos: amostra.pos, dur: amostra.dur, vol: amostra.vol, batTela: semBat ? -1 : amostra.batTela, batCel: semBat ? -1 : amostra.batCel,
-    lyr: amostra.lyr, mostraVolume: amostra.mostraVolume, letra: aj.letra ?? 0, msPorPx: [60, 40, 25][aj.rolar ?? 1],
+    lyr: amostra.lyr, mostraVolume: amostra.mostraVolume, letra: aj.letra ?? 0, semLetra: aj.anim ?? 0, msPorPx: [60, 40, 25][aj.rolar ?? 1],
   };
 }
 function usaAmostra(a) {

@@ -120,9 +120,10 @@ const char *const TEMPOS[] = {"decorrido", "restante"};
 const char *const ROLAGENS[] = {"devagar", "normal", "rápida"};
 const uint8_t MS_POR_PX[] = {60, 40, 25};  // do texto que rola
 const char *const LETRAS[] = {"automática", "grande", "pequena"};
+const char *const SEM_LETRA[] = {"aviso", "barras", "golfinho"};  // música sem letra
 struct Ajustes {
   uint8_t clique[3];  // ação de 1, 2 e 3 cliques
-  uint8_t inverteKnob, passo, tema, relogioApos, disco, girar, cores, tempo, rolagem, letra, baterias;
+  uint8_t inverteKnob, passo, tema, relogioApos, disco, girar, cores, tempo, rolagem, letra, baterias, semLetra;
 };
 Ajustes aj;
 
@@ -143,6 +144,7 @@ Item ITENS_KNOB[] = {ITEM("inv", "Inverter giro", SIM_NAO, inverteKnob, INVERTE_
                      ITEM("vol", "Volume por tec", PASSOS, passo, 1)};
 Item ITENS_TELA[] = {ITEM("disco", "Disquinho", SIM_NAO, disco, 1),
                      ITEM("letra", "Letra", LETRAS, letra, 0),
+                     ITEM("anim", "Sem letra", SEM_LETRA, semLetra, 0),
                      ITEM("tempo", "Tempo", TEMPOS, tempo, 0),
                      ITEM("rolar", "Rolagem", ROLAGENS, rolagem, 1),
                      ITEM("bat", "Baterias", SIM_NAO, baterias, 1),
@@ -1151,6 +1153,7 @@ Estado estadoAgora() {
   e.mostraVolume = millis() - volMexidoEm < 1500;
   e.letra = aj.letra;
   e.msPorPx = MS_POR_PX[aj.rolagem];
+  e.semLetra = aj.semLetra;
   return e;
 }
 
