@@ -1,0 +1,10 @@
+[Unit]
+Description=Ponte USB da tela da Ender 3 para o BKmasterplayer
+
+[Service]
+ExecStart=@DEST@/venv/bin/python -u @DEST@/ponte_usb.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

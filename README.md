@@ -1,0 +1,266 @@
+# Tela da Ender 3 como central de música do PC
+
+Reaproveita o kit de tela da Ender 3 V1 (LCD 12864 com controlador ST7920 + knob com botão) num ESP8266 para controlar o player [**BKmasterplayer**](https://github.com/thieggs/bkmasterplayer) no PC.
+
+## O que faz
+
+- Mostra **título e artista** (rolam se forem longos).
+- Mostra a **letra sincronizada**: linha atual em destaque (até 2 linhas) e a próxima linha menor embaixo.
+- Mostra a **barra de progresso** com o tempo (ex.: `1:42/5:55`); aparece `||` quando pausado.
+- A troca de linha da letra é feita pela própria tela na hora certa: o PC manda a linha atual, as duas seguintes e quando a próxima começa.
+- O volume controlado é o **do player**, não o volume geral do sistema.
+
+### Controles do knob
+
+| Ação | Função |
+|------|--------|
+| Girar | Volume do player (2% por "tec"). Aparece `Volume 80%` com barra por 1,5 s |
+| 1 clique | Play/pausa |
+| 2 cliques | Próxima |
+| 3 cliques | Anterior |
+| Segurar 3 s | Configurar de novo |
+
+### Mensagens que a tela pode mostrar
+
+| Mensagem | Quando aparece |
+|----------|----------------|
+| Esperando a ponte USB no PC | Ponte não está rodando no PC |
+| Abra o BKmasterplayer no PC | App fechado, sem login ou com o Connect desligado |
+| A chave do Connect não bateu | Usuário/senha da chave não são os do app |
+| Entre de novo na conta no PC | O app precisa de login de novo |
+| Atualize o BKmasterplayer | Versão do app sem o modo da tela |
+| Conectando no WiFi `<rede>` | Tentando conectar na rede |
+| Procurando o player `<ip>` | Procurando o player no endereço indicado |
+
+## Como fala com o PC
+
+Dois modos, escolhidos no primeiro boot:
+
+| Modo | Como funciona |
+|------|---------------|
+| **USB (recomendado)** | O mesmo cabo que alimenta o ESP leva os dados. No PC roda uma "ponte" (script Python, serviço do systemd do usuário) que faz o login no Connect do BKmasterplayer e repassa as mensagens. Na tela não se digita nada. |
+| **WiFi** | O ESP fala direto com o Connect do app pela rede (WebSocket, porta 47800). |
+
+> **Requisito:** [BKmasterplayer](https://github.com/thieggs/bkmasterplayer) **v1.8.4 ou mais novo**, que tem o "modo da tela" no Connect (conexão `?lite=1`). Versões antigas fazem a tela mostrar "Atualize o BKmasterplayer".
+
+## Peças
+
+- Kit de tela da Ender 3 V1 (LCD12864 + knob), com o cabo flat de 10 vias original.
+- ESP8266: NodeMCU 1.0 ou Wemos/LOLIN D1 mini (mesmos pinos D0–D8).
+- Cabo USB.
+
+## Ligação
+
+Conector EXP3 da tela, pinagem do Marlin (`pins_CREALITY_V4.h` / `pins_MELZI_CREALITY.h`, `CR10_STOCKDISPLAY`).
+
+### Vista do conector (2 x 5)
+
+```
+            ímpares          pares
+          +-----------------------------+
+  pino 1  |  (1)                  (2)   |  pino 2
+  pino 3  |  (3)                  (4)   |  pino 4
+  pino 5 >|  (5)                  (6)   |  pino 6     <- chave (entalhe) do lado dos ímpares, junto do 5
+  pino 7  |  (7)                  (8)   |  pino 8
+  pino 9  |  (9)                  (10)  |  pino 10
+          +-----------------------------+
+```
+
+### Tabela de ligação
+
+| Pino da tela | Cabo cinza (listra vermelha = fio 1) | Cabo arco-íris | Função | ESP8266 |
+|:---:|---|---|---|---|
+| 1 | 1º fio (vermelho) | marrom | buzzer | D6 (reservado, fica quieto) |
+| 2 | 2º | vermelho | clique do knob | D3 |
+| 3 | 3º | laranja | knob A | D1 |
+| 4 | 4º | amarelo | sem uso | não ligar |
+| 5 | 5º | verde | knob B | D2 |
+| 6 | 6º | azul | clock da tela | D5 |
+| 7 | 7º | roxo | CS da tela | D0 |
+| 8 | 8º | cinza | dados da tela | D7 |
+| 9 | 9º | branco | GND | GND |
+| 10 | 10º | preto | 5V | VIN (5V) |
+
+### Cuidados
+
+- **Dá para não soldar na tela:** corte uma ponta do cabo flat original e solde no ESP. No cabo flat, fio N = pino N.
+- **Atenção no arco-íris:** preto = 5V e branco = GND. Vermelho é o clique, não alimentação.
+- O Marlin chama o clock de `LCD_D4` e o dado de `LCD_EN` (nomes confusos). A tabela usa a função real.
+- **Antes de ligar no ESP8266:**
+  1. Com tudo desligado, multímetro em continuidade: o pino do meio do knob tem que apitar com o fio 9 (GND). Isso confirma a contagem.
+  2. Alimente só os fios 10 (5V) e 9 (GND) e meça os fios 2, 3 e 5 contra o GND:
+     - se der **~5V**, NÃO ligue no ESP8266 (ele não aguenta 5V). Precisa de divisor de tensão;
+     - se der **~0 V ou ~3 V**, pode ligar.
+- **D3 = GPIO0:** segurar o botão do knob enquanto o ESP LIGA coloca o ESP em modo de gravação. Por isso o "configurar de novo" é feito segurando com a tela já ligada.
+
+## Gravar o firmware
+
+### PlatformIO (VSCode)
+
+1. Abra a pasta do projeto (tem `platformio.ini` na raiz; código em `tela_knob/`).
+2. Plugue o ESP e clique em **Upload**.
+
+As bibliotecas baixam sozinhas (U8g2, WebSockets do Markus Sattler / links2004, ArduinoJson 7).
+
+- Se a ponte USB estiver instalada, o Upload para a ponte antes de gravar, grava na porta configurada dela e religa a ponte no fim (script `scripts/pio_ponte.py`).
+- Erro de gravação com placa CH340 genérica? Baixe `upload_speed` no `platformio.ini` de `460800` para `115200`.
+
+### Arduino IDE
+
+1. Abra `tela_knob/tela_knob.ino`.
+2. Instale o core ESP8266 (URL do gerenciador de placas):
+   ```
+   https://arduino.esp8266.com/stable/package_esp8266com_index.json
+   ```
+3. Instale as bibliotecas **U8g2**, **WebSockets** (Markus Sattler) e **ArduinoJson**.
+4. Placa: `NodeMCU 1.0` ou `LOLIN(WEMOS) D1 mini`.
+5. Com a ponte instalada, pare ela antes de gravar:
+   ```bash
+   systemctl --user stop tela-knob-ponte
+   # ... grave ...
+   systemctl --user start tela-knob-ponte
+   ```
+
+> Se tiver uma impressora 3D ligada na USB do mesmo PC, cuidado para não gravar na porta dela.
+
+## Primeiro boot (sem configuração)
+
+1. A tela pergunta **"Como falar com o PC?"**: `USB (cabo no PC)` ou `WiFi`. Gire o knob para escolher e clique para confirmar.
+2. **USB:** pronto, mais nada na tela. Instale a ponte no PC (seção abaixo).
+3. **WiFi:**
+   - Escolha a rede numa lista (a mais forte primeiro), ou `(digitar o nome)` para rede oculta, ou `(procurar de novo)`.
+   - Digite a senha do WiFi na "roleta": gire para escolher a letra e clique para colocar. `OK` confirma, `<-` apaga, `sp` é espaço.
+   - A rede tem que ser **2,4 GHz** (ESP8266 não vê 5 GHz).
+   - Conectou? A tela mostra `Termine no celular ou no PC, abrindo: http://IP-da-tela`.
+   - Na página, informe:
+     - usuário e senha da conta do BKmasterplayer (os mesmos do login no app);
+     - o PC: escolha na lista dos BKmasterplayer achados na rede (eles se anunciam a cada 15 s) ou digite o IP.
+   - A tela gera a chave do Connect (~30 s, com barra de progresso) e reinicia já conectada.
+
+**Privacidade:** a senha da conta não fica guardada. A tela guarda só a chave derivada dela (PBKDF2, igual ao app). A página só existe durante a configuração e é HTTP na rede local.
+
+**Configurar de novo:** segure o botão do knob por 3 s com a tela ligada e escolha `Sim, configurar`.
+
+## Sem knob / configuração fixa
+
+1. Copie `tela_knob/config.exemplo.h` para `tela_knob/config.h`.
+2. Descomente um modo:
+   - `TELA_MODO_USB`; ou
+   - `TELA_MODO_WIFI` com `TELA_WIFI_SSID`, `TELA_WIFI_SENHA`, `TELA_PC_HOST`, `TELA_PC_PORTA` e `TELA_CHAVE`.
+3. Com isso, a tela pula o menu.
+
+A chave sai de:
+
+```bash
+python3 pc/ponte_usb.py --gerar-chave
+```
+
+> O `config.h` está no `.gitignore`. Não publique seus dados.
+>
+> Sem `config.h` (padrão), a tela pergunta no primeiro boot.
+
+## Ponte USB no PC (Linux com systemd)
+
+```bash
+bash pc/instalar.sh
+```
+
+O instalador:
+
+- cria um ambiente Python em `~/.local/share/tela-knob` (pyserial + websocket-client);
+- pede usuário e senha da conta (só a chave é salva, em `~/.config/tela-knob/config.json`, permissão 600);
+- descobre a porta da tela pedindo para você desconectar e conectar o cabo;
+- instala e liga o serviço `tela-knob-ponte` (sobe sozinho com o usuário).
+
+**Pré-requisitos e dicas:**
+
+- Debian/Ubuntu sem venv: `sudo apt install python3-venv`.
+- Seu usuário precisa estar no grupo `dialout` (ou `uucp` no Arch) para usar a porta USB:
+  ```bash
+  sudo usermod -aG dialout $USER
+  ```
+  Depois, entre de novo na sessão.
+- A porta é guardada pelo caminho físico (`/dev/serial/by-path/...`). Se mudar a tela de porta USB, rode:
+  ```bash
+  python3 ~/.local/share/tela-knob/ponte_usb.py --configurar
+  ```
+  (ou rode o instalador com `--porta /dev/...`).
+- Rodar o instalador de novo atualiza a ponte e mantém a configuração.
+
+**Comandos úteis:**
+
+```bash
+systemctl --user status tela-knob-ponte     # ver se está rodando
+journalctl --user -u tela-knob-ponte -f     # ver o log
+```
+
+**Em outros sistemas:**
+
+```bash
+pip install pyserial websocket-client
+python3 pc/ponte_usb.py --configurar
+python3 pc/ponte_usb.py
+```
+
+Sem serviço automático nesse caso. No Windows, passe a porta à mão: `python pc/ponte_usb.py --configurar --porta COM3`.
+
+## Ajustes
+
+Ajustes ficam no topo do `tela_knob/tela_knob.ino`:
+
+| Constante | Valor padrão | Quando mexer |
+|-----------|--------------|--------------|
+| `PASSOS_POR_DETENTE` | `4` | Volume pulando de 4 em 4, ou sem mexer → ajuste |
+| `INVERTE_KNOB` | `false` | Volume subindo para o lado errado → `true` |
+| `PASSO_VOLUME` | `0.02` | Tamanho do passo de volume |
+| `JANELA_CLIQUES` | `400` (ms) | Tempo para juntar 1, 2 ou 3 cliques |
+| `SEGURAR_CONFIGURAR` | `3000` (ms) | Tempo de segurar para configurar de novo |
+| `CLOCK_TELA` | `1000000` | Tela com lixo → `600000` |
+
+**Buzzer no D6:** fica reservado e quieto. Pelo jeito que o Marlin usa, deve ser ativo (HIGH apita). Exemplo de bipe:
+
+```cpp
+digitalWrite(PINO_BUZZER, HIGH); delay(30); digitalWrite(PINO_BUZZER, LOW);
+```
+
+Se só fizer "tic", é passivo. Use:
+
+```cpp
+tone(PINO_BUZZER, 2000, 30);
+```
+
+## Testes
+
+```bash
+bash testes/teste_chave.sh
+```
+Compila no PC as contas do login da tela (`tela_knob/chave.h`) com o BearSSL (o mesmo do ESP) e confere com valores do próprio app.
+
+```bash
+python3 -m unittest discover -s pc
+```
+Testa a ponte contra um player falso. Precisa de `pyserial websocket-client websockets`.
+
+## Problemas comuns
+
+| O que aparece | O que fazer |
+|---------------|-------------|
+| Esperando a ponte USB no PC | Ponte não está rodando: `systemctl --user status tela-knob-ponte` |
+| Abra o BKmasterplayer no PC | App fechado, sem login, ou com o Connect desligado. No WiFi, verifique se o firewall não bloqueia a porta TCP 47800 |
+| A chave do Connect não bateu | Usuário/senha usados na chave não são os do login do app. USB: rode `--configurar` de novo. WiFi: segure 3 s e configure de novo |
+| Entre de novo na conta no PC | O app precisa de login de novo |
+| Atualize o BKmasterplayer | Versão do app sem o modo da tela |
+| Conectando no WiFi parado | Rede 5 GHz ou senha errada. Segure 3 s para configurar de novo |
+| Tela com lixo | Baixe `CLOCK_TELA` |
+| Volume no sentido errado | Use `INVERTE_KNOB` |
+
+## Estrutura
+
+```
+tela_knob/                  firmware (tela_knob.ino, chave.h, config.exemplo.h)
+pc/                         ponte USB (ponte_usb.py, instalar.sh,
+                            tela-knob-ponte.service, test_ponte.py)
+scripts/pio_ponte.py        hook do PlatformIO
+testes/                     teste das contas do login
+platformio.ini
+```
