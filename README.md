@@ -5,7 +5,7 @@ Reaproveita o kit de tela da Ender 3 V1 (LCD 12864 com controlador ST7920 + knob
 ## O que faz
 
 - Mostra **título e artista** (rolam se forem longos).
-- Mostra a **letra sincronizada**: linha atual em destaque (até 2 linhas) e a próxima linha menor embaixo.
+- Mostra a **letra sincronizada**: a frase atual inteira, em até 3 linhas (ou 4 numa fonte menor, quando a frase é longa).
 - Mostra a **barra de progresso** com o tempo (ex.: `1:42/5:55`); aparece `||` quando pausado.
 - A troca de linha da letra é feita pela própria tela na hora certa: o PC manda a linha atual, as duas seguintes e quando a próxima começa.
 - O volume controlado é o **do player**, não o volume geral do sistema.

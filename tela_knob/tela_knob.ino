@@ -79,7 +79,7 @@ bool tocando = false;
 long pos = 0, dur = 0, t2 = -1;  // ms; t2 = quando a próxima linha da letra começa
 unsigned long posEm = 0;         // millis() em que [pos] valia
 float vol = 1;
-String titulo, artista, lyr, ly, ly2, ly3;
+String titulo, artista, lyr, ly, ly2;
 String meuNonce, nonceDeles;
 unsigned long linhaUsbEm = 0;  // última mensagem da ponte USB
 
@@ -606,7 +606,6 @@ void aoEstado(JsonDocument &doc) {
   lyr = doc["lyr"] | "";
   ly = doc["ly"] | "";
   ly2 = doc["ly2"] | "";
-  ly3 = doc["ly3"] | "";
   t2 = doc["t2"] | -1L;
   aviso = "";
   fase = COM_ESTADO;
@@ -754,13 +753,21 @@ void desenhaLetra() {
   // A própria tela troca de linha na hora (t2); o PC só manda o trecho seguinte.
   bool passou = t2 >= 0 && posAgora() >= t2;
   const String &agora = passou ? ly2 : ly;
-  const String &depois = passou ? ly3 : ly2;
+  const String texto = agora.length() ? agora : String("~ ~ ~");
+  // Só a frase atual, inteira: até 3 linhas na fonte normal, senão até 4 na menor.
+  String linhas[4];
   tela.setFont(u8g2_font_6x10_tf);
-  String linhas[2];
-  int n = quebra(agora.length() ? agora : String("~ ~ ~"), linhas, 2);
-  for (int k = 0; k < n; k++) centro(linhas[k], n == 1 ? 36 : 31 + k * 10);
-  tela.setFont(u8g2_font_5x7_tf);
-  centro(depois, 50);
+  int alto = 11;
+  int n = quebra(texto, linhas, 4);
+  if (n > 3) {
+    tela.setFont(u8g2_font_5x7_tf);
+    alto = 8;
+    n = quebra(texto, linhas, 4);
+  }
+  // Centraliza no espaço entre o artista (y 21) e a barra (y 56).
+  int bloco = (n - 1) * alto + tela.getAscent() - tela.getDescent();
+  int y = 21 + (36 - bloco) / 2 + tela.getAscent();
+  for (int k = 0; k < n; k++) centro(linhas[k], y + k * alto);
 }
 
 void desenha() {
