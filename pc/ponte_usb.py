@@ -10,6 +10,7 @@ Quem faz o login no Connect do player é esta ponte, com a chave salva em
     ponte_usb.py --gerar-chave   só mostra a chave, para o config.h do modo WiFi fixo
 """
 import argparse
+import calendar
 import getpass
 import glob
 import hashlib
@@ -151,7 +152,9 @@ def ponte(ser, cfg):
                 buf = b""
             if time.monotonic() - link_em >= 2:
                 link_em = time.monotonic()
-                escreve(json.dumps({"t": "link", **({"e": estado["erro"]} if estado["erro"] else {})}))
+                # hora: local, em s desde 1970, para o relógio da tela parada (ela não tem relógio).
+                link = {"t": "link", "hora": calendar.timegm(time.localtime())}
+                escreve(json.dumps({**link, **({"e": estado["erro"]} if estado["erro"] else {})}))
     finally:
         parar.set()
         if estado["ws"]:

@@ -2,6 +2,8 @@
 
 Reaproveita o kit de tela da Ender 3 V1 (LCD 12864 com controlador ST7920 + knob com botão) num ESP8266 para controlar o player [**BKmasterplayer**](https://github.com/thieggs/bkmasterplayer) no PC.
 
+Também tem a [versão do carro](#versão-do-carro-esp32--bluetooth): a mesma tela num ESP32 com bateria, ligada ao celular por Bluetooth.
+
 ## O que faz
 
 - Mostra **título e artista** (rolam se forem longos).
@@ -9,6 +11,8 @@ Reaproveita o kit de tela da Ender 3 V1 (LCD 12864 com controlador ST7920 + knob
 - Mostra a **barra de progresso** com o tempo (ex.: `1:42/5:55`); aparece `||` quando pausado.
 - A troca de linha da letra é feita pela própria tela na hora certa: o PC manda a linha atual, as duas seguintes e quando a próxima começa.
 - O volume controlado é o **do player**, não o volume geral do sistema.
+- Letra e título em **russo, japonês e coreano** também aparecem: a tela troca de fonte sozinha (o japonês, sem espaços, quebra entre as letras). Chinês simplificado sem kanji japonês igual, grego, árabe e outros alfabetos ainda ficam em branco.
+- **Relógio:** depois de 10 s sem música tocando, a tela vira um relógio digital com a data. A música tocou, ou mexeu no knob, volta o player. A hora vem do app (BKmasterplayer com o relógio da tela) e, pela USB, também da ponte, então funciona mesmo com o app fechado. Avisos que precisam ser lidos (chave errada, app desatualizado) continuam na tela.
 
 ### Controles do knob
 
@@ -100,6 +104,8 @@ Conector EXP3 da tela, pinagem do Marlin (`pins_CREALITY_V4.h` / `pins_MELZI_CRE
 1. Abra a pasta do projeto (tem `platformio.ini` na raiz; código em `tela_knob/`).
 2. Plugue o ESP e clique em **Upload**.
 
+O Upload grava o ambiente `esp8266`. Para a versão do carro, troque para `env:esp32` na barra de baixo do VSCode antes do Upload (ou `pio run -e esp32 -t upload`).
+
 As bibliotecas baixam sozinhas (U8g2, WebSockets do Markus Sattler / links2004, ArduinoJson 7).
 
 - Se a ponte USB estiver instalada, o Upload para a ponte antes de gravar, grava na porta configurada dela e religa a ponte no fim (script `scripts/pio_ponte.py`).
@@ -120,6 +126,8 @@ As bibliotecas baixam sozinhas (U8g2, WebSockets do Markus Sattler / links2004, 
    # ... grave ...
    systemctl --user start tela-knob-ponte
    ```
+
+Versão do carro no Arduino IDE: core **esp32** (Espressif, já vem no gerenciador de placas), placa `LOLIN D32` e as bibliotecas **U8g2**, **ArduinoJson** e **NimBLE-Arduino**.
 
 > Se tiver uma impressora 3D ligada na USB do mesmo PC, cuidado para não gravar na porta dela.
 
@@ -204,6 +212,46 @@ python3 pc/ponte_usb.py
 
 Sem serviço automático nesse caso. No Windows, passe a porta à mão: `python pc/ponte_usb.py --configurar --porta COM3`.
 
+## Versão do carro (ESP32 + Bluetooth)
+
+A mesma tela, agora num ESP32 com bateria, ligada por Bluetooth ao BKmasterplayer do celular (**Android**, versão com "Tela do carro" em Configurações > Aparelhos). Mostra música, letra e progresso como a do PC e, no canto direito, a bateria da tela (ícone de pilha) e a do celular (ícone de celular). O knob funciona igual.
+
+### Peças
+
+- ESP32 numa placa **com carregador de bateria**. Referência: **LOLIN D32** (carrega pela USB e já liga a bateria no GPIO35 por um divisor). FireBeetle, TTGO e parecidas também servem.
+- Bateria de lítio de 1 célula (LiPo ou 18650) no conector da placa.
+- **Step-up para 5V** (ex.: MT3608 regulado em 5,0V, ou um módulo "boost 5V" pronto): a tela precisa de 5V, e a bateria dá 3,7V.
+- Uma chave liga/desliga na bateria: sem ela, com o carro desligado, a tela gasta a bateria até acabar.
+
+### Ligação (ESP32)
+
+| Pino EXP3 | Sinal | ESP32 |
+|-----------|-------|-------|
+| 10 | 5V | saída do step-up 5V |
+| 9 | GND | GND |
+| 6 | clock | GPIO18 |
+| 8 | dados | GPIO23 |
+| 7 | CS | GPIO5 |
+| 3 | EN1 | GPIO32 |
+| 5 | EN2 | GPIO33 |
+| 2 | clique | GPIO25 |
+| 1 | buzzer | GPIO26 (reservado) |
+| 4 | — | não ligar |
+
+O step-up entra no **BAT** da placa (depois da chave) e no GND. Valem os mesmos [cuidados](#cuidados) da versão do PC: meça EN1, EN2 e o clique antes de ligar (o ESP32 também não aguenta 5V nos pinos).
+
+**Bateria em outra placa:** a leitura é no GPIO35. Se a sua placa não tem divisor ligado nele, ponha dois resistores de 100k: BAT → 100k → GPIO35 → 100k → GND. Se a % não bater com o multímetro, ajuste `DIVISOR_BATERIA` no topo do `tela_knob.ino`. Sem bateria ligada, o ícone some.
+
+### Usar
+
+1. Grave com o ambiente `env:esp32` (ver [Gravar o firmware](#gravar-o-firmware)).
+2. Ligue a tela: aparece "Abra o BKmasterplayer no celular".
+3. No celular: **Configurações > Aparelhos > Tela do carro**, toque e escolha a "Tela BK" da lista (o app pede Bluetooth e localização para procurar).
+
+Pronto: daí em diante o celular conecta sozinho sempre que a tela liga, com o app aberto ou tocando em segundo plano. A tela não tem menu nem configuração; segurar o botão não faz nada nela.
+
+A tela só aceita os comandos do knob (pausa, próxima, anterior e volume). Ela não tem pareamento: com o celular longe, outro aparelho por perto consegue conectar nela e mudar o que aparece, mas não mexe no celular.
+
 ## Ajustes
 
 Ajustes ficam no topo do `tela_knob/tela_knob.ino`:
@@ -216,6 +264,7 @@ Ajustes ficam no topo do `tela_knob/tela_knob.ino`:
 | `JANELA_CLIQUES` | `400` (ms) | Tempo para juntar 1, 2 ou 3 cliques |
 | `SEGURAR_CONFIGURAR` | `3000` (ms) | Tempo de segurar para configurar de novo |
 | `CLOCK_TELA` | `1000000` | Tela com lixo → `600000` |
+| `RELOGIO_APOS` | `10000` (ms) | Tempo sem música até aparecer o relógio |
 
 **Buzzer no D6:** fica reservado e quieto. Pelo jeito que o Marlin usa, deve ser ativo (HIGH apita). Exemplo de bipe:
 
@@ -235,6 +284,16 @@ tone(PINO_BUZZER, 2000, 30);
 bash testes/teste_chave.sh
 ```
 Compila no PC as contas do login da tela (`tela_knob/chave.h`) com o BearSSL (o mesmo do ESP) e confere com valores do próprio app.
+
+```bash
+bash testes/teste_texto.sh
+```
+Compila no PC a escolha de fonte e a quebra de linha (`tela_knob/texto.h`) com as fontes do U8g2 e confere português, russo, japonês e coreano: cada linha cabe, nenhuma letra é cortada no meio e a fonte tem todas as letras. Usa o U8g2 que o PlatformIO baixou (rode um build antes) ou baixa do GitHub.
+
+```bash
+bash testes/teste_bateria.sh
+```
+Confere a conta da % da bateria da versão do carro (`tela_knob/bateria.h`).
 
 ```bash
 python3 -m unittest discover -s pc
@@ -257,10 +316,10 @@ Testa a ponte contra um player falso. Precisa de `pyserial websocket-client webs
 ## Estrutura
 
 ```
-tela_knob/                  firmware (tela_knob.ino, chave.h, config.exemplo.h)
+tela_knob/                  firmware (tela_knob.ino, chave.h, texto.h, bateria.h, config.exemplo.h)
 pc/                         ponte USB (ponte_usb.py, instalar.sh,
                             tela-knob-ponte.service, test_ponte.py)
 scripts/pio_ponte.py        hook do PlatformIO
-testes/                     teste das contas do login
+testes/                     testes das contas do login, do texto e da bateria
 platformio.ini
 ```

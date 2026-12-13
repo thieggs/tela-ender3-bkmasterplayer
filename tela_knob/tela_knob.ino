@@ -1,5 +1,7 @@
 // Tela da Ender 3 (LCD12864 / ST7920 + knob) como central de música do PC, com o BKmasterplayer.
 // Fala com o player pela USB (com a ponte do PC, pasta pc/) ou pelo WiFi (Connect do app, modo lite).
+// No ESP32 vira a tela do carro: Bluetooth com o BKmasterplayer do celular (Android), mostrando
+// a bateria dela e a do celular. Ligação do ESP32 no fim deste cabeçalho.
 //
 // Primeiro boot (sem configuração): a tela pergunta USB ou WiFi. No WiFi, o knob escolhe a rede e
 // digita a senha; a conta e o PC vão numa página que a tela mostra o endereço.
@@ -22,14 +24,27 @@
 // Se der ~5V, a tela puxa esses pinos para 5V e o ESP8266 não aguenta: precisa de divisor.
 //
 // Bibliotecas: U8g2, WebSockets (Markus Sattler), ArduinoJson 7. Core: ESP8266.
+//
+// ESP32 (placa com carregador, ex.: LOLIN D32), mesmo conector EXP3:
+//   pino 10  5V   -> saída de um step-up 5V ligado na bateria (a tela precisa de 5V)
+//   pino 9   GND  -> GND
+//   pino 6 clock -> GPIO18   pino 8 dados -> GPIO23   pino 7 CS -> GPIO5
+//   pino 3 EN1   -> GPIO32   pino 5 EN2   -> GPIO33   pino 2 clique -> GPIO25
+//   pino 1 buzzer -> GPIO26 (reservado)
+//   Bateria: GPIO35 lê a tensão por um divisor 100k/100k (a LOLIN D32 já tem).
+// Bibliotecas: U8g2, ArduinoJson 7, NimBLE-Arduino 2. Core: ESP32.
 
+#if defined(ESP32)
+#define TELA_BLE  // a tela do carro: só Bluetooth, sem menu nem WiFi
+#include <NimBLEDevice.h>
+#include <freertos/stream_buffer.h>
+#include "bateria.h"
+#else
 #include <ESP8266WiFi.h>
 #include <ESP8266WebServer.h>
 #include <WiFiUdp.h>
 #include <EEPROM.h>
 #include <WebSocketsClient.h>
-#include <ArduinoJson.h>
-#include <U8g2lib.h>
 #include "chave.h"
 #if __has_include("config.h")
 #include "config.h"
@@ -37,6 +52,13 @@
 #ifndef TELA_PC_PORTA
 #define TELA_PC_PORTA 47800
 #endif
+// Protótipos à mão: o gerador do .ino os poria também no ESP32, onde esses tipos não existem.
+void ouveAnuncios(WiFiUDP &udp);
+void aoWs(WStype_t tipo, uint8_t *dados, size_t n);
+#endif
+#include <time.h>
+#include <ArduinoJson.h>
+#include <U8g2lib.h>
 
 // ---- Calibração (ajuste na bancada) ----
 const int PASSOS_POR_DETENTE = 4;              // pulsos do encoder por "tec" do knob
@@ -45,19 +67,27 @@ const float PASSO_VOLUME = 0.02;               // 2% por tec
 const unsigned long JANELA_CLIQUES = 400;      // ms para juntar 1, 2 ou 3 cliques
 const unsigned long SEGURAR_CONFIGURAR = 3000; // ms segurando o botão para configurar de novo
 const uint32_t CLOCK_TELA = 1000000;           // tela com lixo? baixe para 600000
+const unsigned long RELOGIO_APOS = 10000;      // ms sem música até a tela virar relógio
 
-const int PINO_A = D1, PINO_B = D2, PINO_BOTAO = D3;
 // Buzzer da tela (ativo, como o Marlin usa): HIGH apita, LOW cala.
 // Ex.: digitalWrite(PINO_BUZZER, HIGH); delay(30); digitalWrite(PINO_BUZZER, LOW);
+#ifdef TELA_BLE
+const int PINO_A = 32, PINO_B = 33, PINO_BOTAO = 25, PINO_CS = 5;  // clock 18 e dados 23: SPI do ESP32
+const int PINO_BUZZER = 26;
+const int PINO_BATERIA = 35;           // LOLIN D32: o BAT já chega aqui por um divisor 100k/100k
+const float DIVISOR_BATERIA = 2.0;     // (R1 + R2) / R2; % errada com o multímetro? ajuste aqui
+#else
+const int PINO_A = D1, PINO_B = D2, PINO_BOTAO = D3, PINO_CS = D0;
 const int PINO_BUZZER = D6;
 
 const uint16_t PORTA_ANUNCIO = 47801;  // o BKmasterplayer se anuncia na rede por aqui
-
-U8G2_ST7920_128X64_F_HW_SPI tela(U8G2_R0, /*cs=*/D0, /*reset=*/U8X8_PIN_NONE);
 WebSocketsClient ws;
+#endif
+
+U8G2_ST7920_128X64_F_HW_SPI tela(U8G2_R0, /*cs=*/PINO_CS, /*reset=*/U8X8_PIN_NONE);
 
 // ---- Configuração (guardada na EEPROM) ----
-enum Modo : uint8_t { SEM_CONFIG = 0, MODO_USB = 1, MODO_WIFI = 2 };
+enum Modo : uint8_t { SEM_CONFIG = 0, MODO_USB = 1, MODO_WIFI = 2, MODO_BLE = 3 };
 struct Config {
   uint32_t marca;
   uint8_t modo;
@@ -80,6 +110,11 @@ long pos = 0, dur = 0, t2 = -1;  // ms; t2 = quando a próxima linha da letra co
 unsigned long posEm = 0;         // millis() em que [pos] valia
 float vol = 1;
 String titulo, artista, lyr, ly, ly2;
+int batCelular = -1;  // % da bateria do celular (só o app do celular manda)
+// A tela não tem relógio: o app (no estado) e a ponte USB (no link) mandam a hora local.
+uint32_t horaBase = 0;       // s desde 1970, já no fuso de quem mandou; 0 = ainda não sabe
+unsigned long horaEm = 0;    // millis() em que [horaBase] valia
+unsigned long musicaEm = 0;  // última vez que tocava (ou que mexeram no knob)
 String meuNonce, nonceDeles;
 unsigned long linhaUsbEm = 0;  // última mensagem da ponte USB
 
@@ -103,7 +138,9 @@ int nAchados = 0;
 
 const char ROLETA[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-_@!#$%&*+=?/:;,'\"()[]{}<>\\|~^`";
 
-void IRAM_ATTR aoGirar() {
+// IRAM_ATTR só aqui: o gerador do .ino copiaria o da definição, e dois brigam no ESP32.
+void IRAM_ATTR aoGirar();
+void aoGirar() {
   static const int8_t tabela[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
   uint8_t ab = (digitalRead(PINO_A) << 1) | digitalRead(PINO_B);
   passos += tabela[(ultimoAB << 2) | ab];
@@ -166,39 +203,21 @@ void mensagem(const String &a) {
   tela.sendBuffer();
 }
 
-// Quebra [s] em até [max] linhas que cabem na largura (na fonte atual), pelos espaços.
-int quebra(const String &s, String linhas[], int max) {
-  int n = 0;
-  String atual;
-  int i = 0;
-  while (i <= (int)s.length() && n < max) {
-    int fim = s.indexOf(' ', i);
-    if (fim < 0) fim = s.length();
-    String palavra = s.substring(i, fim);
-    String teste = atual.length() ? atual + " " + palavra : palavra;
-    if (!atual.length() || tela.getUTF8Width(teste.c_str()) <= 128) {
-      atual = teste;
-    } else {
-      linhas[n++] = atual;
-      atual = palavra;
-    }
-    i = fim + 1;
-  }
-  if (n < max && atual.length()) linhas[n++] = atual;
-  return n;
-}
+#include "texto.h"  // alfabeto, fonte e quebra de linha (testado no PC)
 
-// Texto que não cabe rola para a esquerda.
-void rolando(const String &s, int y) {
+// Texto que não cabe em [largura] rola para a esquerda.
+void rolando(const String &s, int y, int largura = 128) {
   int w = tela.getUTF8Width(s.c_str());
-  if (w <= 128) {
+  if (w <= largura) {
     tela.drawUTF8(0, y, s.c_str());
     return;
   }
   int ciclo = w + 30;
   int x = -(int)((millis() / 40) % ciclo);  // 25 px/s
+  tela.setClipWindow(0, 0, largura, 64);
   tela.drawUTF8(x, y, s.c_str());
   tela.drawUTF8(x + ciclo, y, s.c_str());
+  tela.setMaxClipWindow();
 }
 
 String tempo(long ms) {
@@ -298,7 +317,8 @@ String digitar(const String &titulo, String texto) {
   }
 }
 
-// ---- Configuração ----
+// ---- Configuração (ESP8266: USB ou WiFi) ----
+#ifndef TELA_BLE
 Config configNova(uint8_t modo) {
   Config c;
   memset(&c, 0, sizeof c);
@@ -557,9 +577,80 @@ void configuraPelaPagina() {
   delay(1000);
   ESP.restart();
 }
+#endif
+
+// ---- Bluetooth (ESP32) ----
+#ifdef TELA_BLE
+// O BKmasterplayer do celular conecta, escreve linhas de JSON (as mesmas da ponte USB)
+// em PARA_TELA e recebe os comandos do knob por notificação em DA_TELA.
+// shortcut: sem pareamento; com o celular longe, qualquer um perto pode conectar e
+// escrever na tela (não tem como mexer no celular). Parear quando incomodar.
+const char *UUID_SERVICO = "f11963f9-2711-46f1-a299-b37db28181e7";
+const char *UUID_PARA_TELA = "ed34fc78-6c5d-405e-a812-ce3c999e41e5";
+const char *UUID_DA_TELA = "53d448a0-173e-4aff-b788-619755f6cece";
+NimBLECharacteristic *daTela;
+StreamBufferHandle_t chegou;  // o que o celular escreveu, até o loop() ler
+volatile bool bleLigado = false, bleCaiu = false;
+
+class AoConectar : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer *, NimBLEConnInfo &) override { bleLigado = true; }
+  void onDisconnect(NimBLEServer *, NimBLEConnInfo &, int) override {
+    bleLigado = false;
+    bleCaiu = true;  // volta a anunciar sozinho
+  }
+};
+
+class AoEscrever : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override {
+    const NimBLEAttValue &v = c->getValue();
+    xStreamBufferSend(chegou, v.data(), v.length(), 0);  // cheio: a linha quebra e é descartada
+  }
+};
+
+void ligaBle() {
+  chegou = xStreamBufferCreate(4096, 1);
+  NimBLEDevice::init("Tela BK");
+  NimBLEDevice::setMTU(247);
+  NimBLEServer *servidor = NimBLEDevice::createServer();
+  servidor->setCallbacks(new AoConectar());
+  NimBLEService *servico = servidor->createService(UUID_SERVICO);
+  servico->createCharacteristic(UUID_PARA_TELA, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR)
+    ->setCallbacks(new AoEscrever());
+  daTela = servico->createCharacteristic(UUID_DA_TELA, NIMBLE_PROPERTY::NOTIFY);
+  NimBLEAdvertising *anuncio = NimBLEDevice::getAdvertising();
+  anuncio->addServiceUUID(UUID_SERVICO);
+  anuncio->setName("Tela BK");
+  anuncio->start();
+}
+
+void mandaBle(const String &s) {
+  if (!bleLigado) return;
+  for (size_t i = 0; i < s.length(); i += 20)  // 20 bytes cabem em qualquer MTU
+    daTela->notify((const uint8_t *)s.c_str() + i, std::min((size_t)20, s.length() - i));
+}
+
+// % da bateria da tela; -1 sem bateria (a leitura fica perto de 0 V).
+int bateriaTela() {
+  static float mv = 0;
+  static unsigned long lidaEm = 0;
+  if (!lidaEm || millis() - lidaEm > 1000) {
+    lidaEm = millis();
+    float agora = analogReadMilliVolts(PINO_BATERIA) * DIVISOR_BATERIA;
+    mv = mv ? mv * 0.9f + agora * 0.1f : agora;  // média: o ADC do ESP32 oscila
+  }
+  return mv < 2500 ? -1 : porcentoLipo(mv);
+}
+#else
+int bateriaTela() { return -1; }
+#endif
 
 // ---- Conversa com o player (igual pela USB e pelo WiFi) ----
 void manda(JsonDocument &doc) {
+#ifdef TELA_BLE
+  String s;
+  serializeJson(doc, s);
+  mandaBle(s + '\n');
+#else
   if (cfg.modo == MODO_USB) {
     serializeJson(doc, Serial);
     Serial.print('\n');
@@ -568,6 +659,7 @@ void manda(JsonDocument &doc) {
     serializeJson(doc, s);
     ws.sendTXT(s);
   }
+#endif
 }
 
 void comando(const char *c) {
@@ -584,12 +676,19 @@ long posAgora() {
   return dur > 0 && p > dur ? dur : p;
 }
 
+void acertaHora(JsonDocument &doc) {
+  if (!doc["hora"].is<uint32_t>()) return;
+  horaBase = doc["hora"];
+  horaEm = millis();
+}
+
 void aoEstado(JsonDocument &doc) {
   if (!doc["lyr"].is<const char *>()) {  // app sem o modo da tela
     aviso = "Atualize o\nBKmasterplayer";
     fase = DESCONECTADO;
     return;
   }
+  acertaHora(doc);
   bool pl = doc["pl"];
   long nova = doc["pos"];
   // Só reacerta o relógio se ele desviou (pulo, pausa, outra música): assim uma
@@ -607,6 +706,7 @@ void aoEstado(JsonDocument &doc) {
   ly = doc["ly"] | "";
   ly2 = doc["ly2"] | "";
   t2 = doc["t2"] | -1L;
+  batCelular = doc["bat"] | -1;
   aviso = "";
   fase = COM_ESTADO;
 }
@@ -621,8 +721,9 @@ String avisoDoErro(const char *e) {
 void aoMensagem(JsonDocument &doc) {
   const char *t = doc["t"] | "";
   if (!strcmp(t, "state")) {
-    if (cfg.modo == MODO_USB || fase >= LOGADO) aoEstado(doc);
+    if (cfg.modo != MODO_WIFI || fase >= LOGADO) aoEstado(doc);
   } else if (!strcmp(t, "link")) {  // da ponte USB, a cada 2 s
+    acertaHora(doc);
     const char *e = doc["e"] | "";
     if (*e) {
       fase = DESCONECTADO;
@@ -630,6 +731,7 @@ void aoMensagem(JsonDocument &doc) {
     } else if (fase == DESCONECTADO) {
       aviso = "";
     }
+#ifndef TELA_BLE
   } else if (!strcmp(t, "challenge")) {  // login do WiFi (a ponte USB faz o dela)
     nonceDeles = doc["n"] | "";
     uint8_t r[16];
@@ -656,11 +758,47 @@ void aoMensagem(JsonDocument &doc) {
       fase = DESCONECTADO;
       ws.disconnect();
     }
+#endif
   } else if (!strcmp(t, "error")) {
     aviso = avisoDoErro(doc["e"] | "");
   }
 }
 
+// Uma mensagem JSON por linha (USB e Bluetooth).
+void leLinha(String &linha, char c) {
+  if (c != '\n') {
+    if (linha.length() < 2048) linha += c;
+    return;
+  }
+  JsonDocument doc;
+  if (!deserializeJson(doc, linha)) {
+    linhaUsbEm = millis();
+    aoMensagem(doc);
+  }
+  linha = "";
+}
+
+#ifdef TELA_BLE
+// Sem estado, pede de novo de tempos em tempos (o app responde com o atual).
+void leBle() {
+  static String linha;
+  static unsigned long oiEm = 0;
+  if (bleCaiu) {
+    bleCaiu = false;
+    fase = DESCONECTADO;
+    aviso = "";
+    linha = "";
+  }
+  uint8_t b[64];
+  size_t n;
+  while ((n = xStreamBufferReceive(chegou, b, sizeof b, 0)) > 0)
+    for (size_t i = 0; i < n; i++) leLinha(linha, (char)b[i]);
+  if (bleLigado && fase != COM_ESTADO && (!oiEm || millis() - oiEm > 3000)) {
+    oiEm = millis();
+    mandaBle("{\"t\":\"oi\"}\n");
+  }
+}
+#else
 void aoWs(WStype_t tipo, uint8_t *dados, size_t n) {
   if (tipo == WStype_DISCONNECTED) {
     if (fase == MANDEI_PROVA) aviso = avisoDoErro("chave");
@@ -678,19 +816,7 @@ void aoWs(WStype_t tipo, uint8_t *dados, size_t n) {
 void leUsb() {
   static String linha;
   static unsigned long oiEm = 0;
-  while (Serial.available()) {
-    char c = Serial.read();
-    if (c != '\n') {
-      if (linha.length() < 2048) linha += c;
-      continue;
-    }
-    JsonDocument doc;
-    if (!deserializeJson(doc, linha)) {
-      linhaUsbEm = millis();
-      aoMensagem(doc);
-    }
-    linha = "";
-  }
+  while (Serial.available()) leLinha(linha, Serial.read());
   if (fase != DESCONECTADO && millis() - linhaUsbEm > 6000) {  // a ponte parou
     fase = DESCONECTADO;
     aviso = "";
@@ -700,9 +826,11 @@ void leUsb() {
     Serial.print("{\"t\":\"oi\"}\n");
   }
 }
+#endif
 
 void lerKnob() {
   int tecs = giros();
+  if (tecs) musicaEm = millis();  // mexeu: sai do relógio
   if (!tecs || fase != COM_ESTADO) return;
   vol = constrain(vol + tecs * PASSO_VOLUME, 0.0f, 1.0f);
   volMexidoEm = millis();
@@ -722,19 +850,55 @@ void mandaVolume() {
 }
 
 // ---- Tela tocando (128x64) ----
+// Bateria da tela (pilha) e do celular (celular) no canto direito, com a base da
+// letra em [base]. Devolve a largura usada (0 sem nenhuma).
+int desenhaBaterias(int base) {
+  tela.setFont(u8g2_font_4x6_tf);
+  int x = 128;
+  int tb = bateriaTela();
+  if (tb >= 0) {
+    String s(tb);
+    x -= tela.getUTF8Width(s.c_str());
+    tela.drawUTF8(x, base, s.c_str());
+    x -= 10;
+    tela.drawFrame(x, base - 5, 8, 5);
+    tela.drawBox(x + 8, base - 4, 1, 3);
+    tela.drawBox(x + 1, base - 4, (6 * tb + 50) / 100, 3);
+  }
+  if (batCelular >= 0) {
+    String s(batCelular);
+    if (x < 128) x -= 3;
+    x -= tela.getUTF8Width(s.c_str());
+    tela.drawUTF8(x, base, s.c_str());
+    x -= 5;
+    tela.drawFrame(x, base - 6, 4, 6);
+    tela.drawPixel(x + 1, base - 2);
+  }
+  return 128 - x;
+}
+
 void desenhaAviso() {
   String a = aviso;
   if (!a.length()) {
+#ifdef TELA_BLE
+    a = bleLigado ? "Falando com o\ncelular..." : "Abra o BKmasterplayer\nno celular";
+#else
     if (cfg.modo == MODO_USB)
       a = millis() - linhaUsbEm < 6000 && linhaUsbEm ? "Falando com o PC..." : "Esperando a ponte\nUSB no PC";
     else if (WiFi.status() != WL_CONNECTED)
       a = String("Conectando no WiFi\n") + cfg.ssid;
     else
       a = String("Procurando o player\n") + cfg.host;
+#endif
   }
   escreveLinhas(a);
   tela.setFont(u8g2_font_4x6_tf);
+#ifdef TELA_BLE
+  centro("app: Aparelhos > Tela do carro", 63);
+#else
   centro("segure o botão: configurar", 63);
+#endif
+  desenhaBaterias(6);
 }
 
 void desenhaLetra() {
@@ -755,32 +919,80 @@ void desenhaLetra() {
   const String &agora = passou ? ly2 : ly;
   const String texto = agora.length() ? agora : String("~ ~ ~");
   // Só a frase atual, inteira: até 3 linhas na fonte normal, senão até 4 na menor.
-  String linhas[4];
-  tela.setFont(u8g2_font_6x10_tf);
-  int alto = 11;
-  int n = quebra(texto, linhas, 4);
-  if (n > 3) {
-    tela.setFont(u8g2_font_5x7_tf);
-    alto = 8;
+  // Quebrada só quando muda: a tela redesenha 10 vezes por segundo.
+  static String quebrada;
+  static String linhas[4];
+  static int n = 0;
+  static const uint8_t *f = nullptr;
+  if (texto != quebrada || !f) {
+    quebrada = texto;
+    Alfabeto a = alfabeto(texto);
+    f = fonte(a, true);
+    tela.setFont(f);
     n = quebra(texto, linhas, 4);
+    if (n > 3 && fonte(a, false) != f) {
+      f = fonte(a, false);
+      tela.setFont(f);
+      n = quebra(texto, linhas, 4);
+    }
+    n = min(n, f == fonte(a, true) ? 3 : 4);
   }
+  tela.setFont(f);
+  int alto = tela.getMaxCharHeight() + 1;
   // Centraliza no espaço entre o artista (y 21) e a barra (y 56).
   int bloco = (n - 1) * alto + tela.getAscent() - tela.getDescent();
   int y = 21 + (36 - bloco) / 2 + tela.getAscent();
   for (int k = 0; k < n; k++) centro(linhas[k], y + k * alto);
 }
 
+// Relógio: 10 s sem música, se já sabe a hora e não há aviso que precise ser lido
+// (chave errada, app velho…). "Abra o BKmasterplayer" não é um desses.
+bool mostraRelogio() {
+  if (!horaBase || millis() - musicaEm < RELOGIO_APOS) return false;
+  return fase == COM_ESTADO || !aviso.length() || aviso == avisoDoErro("player");
+}
+
+const char *const DIAS[] = {"dom", "seg", "ter", "qua", "qui", "sex", "sáb"};
+const char *const MESES[] = {"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"};
+
+// Dígitos de 7 segmentos (26 px cada; a fonte avança 32, larga demais para "88:88"),
+// dois pontos piscando, uma linha que enche a cada minuto e a data embaixo.
+void desenhaRelogio() {
+  time_t agora = horaBase + (millis() - horaEm) / 1000;
+  struct tm t;
+  gmtime_r(&agora, &t);  // gmtime: a hora já veio no fuso daqui
+  char hhmm[5];
+  snprintf(hhmm, sizeof hhmm, "%02d%02d", t.tm_hour, t.tm_min);
+  tela.setFont(u8g2_font_7Segments_26x42_mn);
+  const int x[] = {1, 29, 73, 101};
+  for (int i = 0; i < 4; i++) tela.drawGlyph(x[i], 43, hhmm[i]);
+  if (t.tm_sec % 2 == 0) {
+    tela.drawBox(61, 13, 5, 5);
+    tela.drawBox(61, 26, 5, 5);
+  }
+  tela.drawHLine(0, 47, (t.tm_sec + 1) * 128 / 60);
+  int b = desenhaBaterias(62);
+  char data[20];
+  snprintf(data, sizeof data, "%s, %d de %s", DIAS[t.tm_wday], t.tm_mday, MESES[t.tm_mon]);
+  tela.setFont(u8g2_font_6x10_tf);
+  tela.drawUTF8((128 - b - tela.getUTF8Width(data)) / 2, 62, data);
+}
+
 void desenha() {
   tela.clearBuffer();
-  if (fase != COM_ESTADO) {
+  if (mostraRelogio()) {
+    desenhaRelogio();
+  } else if (fase != COM_ESTADO) {
     desenhaAviso();
   } else if (titulo.isEmpty()) {
     escreveLinhas("Nada tocando");
   } else {
-    tela.setFont(u8g2_font_6x10_tf);
+    tela.setFont(fonte(alfabeto(titulo), true));
     rolando(titulo, 8);
-    tela.setFont(u8g2_font_5x7_tf);
-    rolando(artista, 17);
+    int baterias = desenhaBaterias(17);
+    tela.setFont(fonte(alfabeto(artista), false));
+    // Fonte de 10 px ou mais (japonês, coreano): desce 1 px para não comer o título.
+    rolando(artista, tela.getMaxCharHeight() > 8 ? 18 : 17, baterias ? 128 - baterias - 4 : 128);
     tela.drawHLine(0, 20, 128);
     desenhaLetra();
     // Barra de progresso + tempo.
@@ -809,6 +1021,10 @@ void setup() {
   pinMode(PINO_BUZZER, OUTPUT);
   digitalWrite(PINO_BUZZER, LOW);
 
+#ifdef TELA_BLE
+  cfg.modo = MODO_BLE;
+  ligaBle();
+#else
   WiFi.persistent(false);  // a config é nossa (EEPROM): "configurar de novo" esquece o WiFi de verdade
   EEPROM.begin(sizeof(Config));
   carregaConfig();
@@ -826,19 +1042,27 @@ void setup() {
     ws.onEvent(aoWs);
     ws.setReconnectInterval(5000);
   }
+#endif
 }
 
 void loop() {
+#ifdef TELA_BLE
+  leBle();
+#else
   if (cfg.modo == MODO_USB) leUsb();
   else ws.loop();
+#endif
 
   Botao b = botao();
   if (b == LONGO) {
+#ifndef TELA_BLE
     perguntaReconfigurar();
+#endif
   } else if (b == CLIQUE) {
     cliques++;
-    cliqueEm = millis();
+    cliqueEm = musicaEm = millis();
   }
+  if (fase == COM_ESTADO && tocando) musicaEm = millis();
   if (cliques && millis() - cliqueEm > JANELA_CLIQUES) {  // 1 clique pausa, 2 próxima, 3 anterior
     comando(cliques == 1 ? "toggle" : cliques == 2 ? "next" : "previous");
     cliques = 0;

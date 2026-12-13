@@ -4,6 +4,7 @@
     python3 -m unittest discover -s pc
 """
 import asyncio
+import calendar
 import json
 import os
 import pty
@@ -95,7 +96,9 @@ class Ponte(unittest.TestCase):
         tela = tela_com_ponte(player, K)
         estado = espera_linha(tela, lambda m: m.get("t") in ("state", "queue"))
         self.assertEqual(estado, {"t": "state", "ti": "Segunda", "lyr": "sync", "ly": "antes"})  # a fila não passa
-        espera_linha(tela, lambda m: m == {"t": "link"})
+        link = espera_linha(tela, lambda m: m.get("t") == "link")
+        self.assertNotIn("e", link)
+        self.assertLess(abs(link["hora"] - calendar.timegm(time.localtime())), 5)  # hora local
         os.write(tela, b'{"t":"cmd","c":"next"}\n')
         for _ in range(50):
             if player.cmds:
@@ -115,7 +118,7 @@ class Ponte(unittest.TestCase):
     def test_chave_errada_avisa_a_tela(self):
         player = PlayerFalso("0" * 64).sobe()
         tela = tela_com_ponte(player, K)
-        espera_linha(tela, lambda m: m == {"t": "link", "e": "chave"})
+        espera_linha(tela, lambda m: m.get("t") == "link" and m.get("e") == "chave")
 
 
 if __name__ == "__main__":
