@@ -4,7 +4,7 @@ import { Tela, carregaFontes, desenhaSkin, imagensDe, FONTES, LARGURA, ALTURA } 
 
 const LIMITE = 6000; // bytes do arquivo: o que cabe na memória da tela (ESP8266)
 const NAO_SIM = ['não', 'sim'];
-const ACOES = ['Pausar', 'Próxima', 'Anterior', 'Mudo', 'Relógio', 'Nada'];
+const ACOES = ['Pausar', 'Próxima', 'Anterior', 'Mudo', 'Relógio', 'Nada', 'Menu rápido'];
 // Os ajustes da tela (tela_knob.ino, GRUPOS): chave, nome, valores. Mudou lá, mude aqui.
 const AJUSTES = [
   ['Cliques', [['c1', '1 clique', ACOES], ['c2', '2 cliques', ACOES], ['c3', '3 cliques', ACOES]]],
@@ -408,6 +408,8 @@ function problemas(s) {
 }
 function abre(s, origem) {
   if (!s || typeof s !== 'object' || s.bk !== 1) return aviso(`${origem}: não é um arquivo de personalização (.bktela.json)`);
+  const temAlgo = ['relogio', 'player', 'img'].some((k) => skin?.[k]?.length);
+  if (temAlgo && !confirm(`${origem}: o desenho atual se perde (baixe antes). Continuar?`)) return;
   skin = s;
   sel = -1;
   mudou();
@@ -437,7 +439,7 @@ function ligaArquivo() {
     skin.nome = $('#nome').value;
     salva();
   };
-  $('#novo').onclick = () => confirm('Começar um arquivo novo? O atual se perde (baixe antes).') && abre({ bk: 1, nome: 'Minha tela' }, 'Novo');
+  $('#novo').onclick = () => abre({ bk: 1, nome: 'Minha tela' }, 'Novo');
   $('#abrir').onchange = async () => {
     const f = $('#abrir').files[0];
     if (!f) return;

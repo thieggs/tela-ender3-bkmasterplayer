@@ -6,7 +6,7 @@
 // Primeiro boot (sem configuração): a tela pergunta USB ou WiFi. No WiFi, o knob escolhe a rede e
 // digita a senha; a conta e o PC vão numa página que a tela mostra o endereço.
 // Segure o botão 2 s para o menu: ações dos cliques, knob, tela, tema do relógio e (no ESP8266)
-// configurar a conexão de novo. Os ajustes moram no BKmasterplayer (Aparelhos > Personalizar a tela):
+// configurar a conexão de novo. Os ajustes moram no BKmasterplayer (Configurações > Tela com knob):
 // a tela manda a lista das opções quando conecta e recebe as escolhas em todo estado ("aj").
 // Para pular o menu (ex.: montar sem knob), copie config.exemplo.h para config.h.
 //
@@ -68,6 +68,7 @@ const bool INVERTE_KNOB = true;                // padrão; o menu troca. Assim o
 const unsigned long JANELA_CLIQUES = 400;      // ms para juntar 1, 2 ou 3 cliques
 const unsigned long SEGURAR_MENU = 2000;       // ms segurando o botão para abrir o menu
 const unsigned long ESPERA_MENU = 30000;       // ms sem mexer até o menu fechar sozinho
+const unsigned long ESPERA_RAPIDO = 4000;      // ms sem mexer até o menu rápido fechar
 const uint32_t CLOCK_TELA = 1000000;           // tela com lixo? baixe para 600000
 
 // Buzzer da tela (ativo, como o Marlin usa): HIGH apita, LOW cala.
@@ -106,8 +107,9 @@ Config cfg;
 bool cfgFixa = false;  // veio do config.h: o menu não aparece
 
 // ---- Ajustes (menu do botão e app). Guardados no app, não aqui. ----
-enum Acao : uint8_t { A_PAUSAR, A_PROXIMA, A_ANTERIOR, A_MUDO, A_RELOGIO, A_NADA };
-const char *const ACOES[] = {"Pausar", "Próxima", "Anterior", "Mudo", "Relógio", "Nada"};
+// Ação nova vai no fim: o app guarda o número de cada uma.
+enum Acao : uint8_t { A_PAUSAR, A_PROXIMA, A_ANTERIOR, A_MUDO, A_RELOGIO, A_NADA, A_RAPIDO };
+const char *const ACOES[] = {"Pausar", "Próxima", "Anterior", "Mudo", "Relógio", "Nada", "Menu rápido"};
 const char *const SIM_NAO[] = {"não", "sim"};
 const char *const PASSOS[] = {"1%", "2%", "5%"};
 const float PASSO_VOLUME[] = {0.01, 0.02, 0.05};
@@ -180,6 +182,14 @@ bool volMexido = false;
 int cliques = 0;
 unsigned long cliqueEm = 0;
 bool relogioForcado = false;  // a ação "Relógio" dos cliques
+int marca = 0;                // "mk" do app: a música tocando tem o + (1) ou o - (-1) do aleatório smart
+unsigned long rapidoEm = 0;   // menu rápido aberto (última mexida); 0 = fechado
+int rapidoSel = 2;            // - smart, anterior, pausar, próxima, + smart
+String recado;                // aviso curto por cima da letra ("Marca tirada")
+unsigned long recadoEm = 0;
+bool discos = false;          // toca-discos (menu do botão)
+unsigned long seekEm = 0;     // adiantou/voltou aqui: ignora a posição do app um pouco
+bool seekMexido = false;
 
 // ---- Knob ----
 volatile int passos = 0;
@@ -263,25 +273,18 @@ void mensagem(const String &a) {
 
 
 // Texto que não cabe em [largura] rola para a esquerda.
-void rolando(const String &s, int y, int largura = 128) {
+void rolando(const String &s, int y, int largura = 128, int x0 = 0) {
   int w = tela.getUTF8Width(s.c_str());
   if (w <= largura) {
-    tela.drawUTF8(0, y, s.c_str());
+    tela.drawUTF8(x0, y, s.c_str());
     return;
   }
   int ciclo = w + 30;
-  int x = -(int)((millis() / MS_POR_PX[aj.rolagem]) % ciclo);
-  tela.setClipWindow(0, 0, largura, 64);
+  int x = x0 - (int)((millis() / MS_POR_PX[aj.rolagem]) % ciclo);
+  tela.setClipWindow(x0, 0, x0 + largura, 64);
   tela.drawUTF8(x, y, s.c_str());
   tela.drawUTF8(x + ciclo, y, s.c_str());
   tela.setMaxClipWindow();
-}
-
-String tempo(long ms) {
-  long s = ms / 1000;
-  char b[12];
-  snprintf(b, sizeof b, "%ld:%02ld", s / 60, s % 60);
-  return b;
 }
 
 // ---- Menus pelo knob ----
@@ -728,9 +731,11 @@ bool editaGrupo(const Grupo &g) {
 void menu() {
   cliques = 0;
   const Ajustes antes = aj;
-  String op[QTOS(GRUPOS) + 3];
+  String op[QTOS(GRUPOS) + 4];
   int n = 0;
   for (const Grupo &g : GRUPOS) op[n++] = g.nome;
+  const int DISCOS = n;
+  op[n++] = "Toca-discos";
 #ifndef TELA_BLE
   op[n++] = "Conexão (USB/WiFi)";
 #endif
@@ -741,6 +746,9 @@ void menu() {
     if (sel < 0 || sel == n - 1) break;
     if (sel < (int)QTOS(GRUPOS)) {
       if (!editaGrupo(GRUPOS[sel])) break;
+    } else if (sel == DISCOS) {
+      discos = true;
+      break;
     } else if (sel == n - 2) {
       const String sn[] = {"Não", "Sim, tudo ao padrão"};
       int e = escolher("Padrões de fábrica?", sn, 2, 0, ESPERA_MENU);
@@ -860,6 +868,10 @@ void acao(uint8_t a) {
   else if (a == A_PROXIMA) comando("next");
   else if (a == A_ANTERIOR) comando("previous");
   else if (a == A_RELOGIO) relogioForcado = !relogioForcado;
+  else if (a == A_RAPIDO && fase == COM_ESTADO) {
+    rapidoEm = millis();
+    rapidoSel = 2;
+  }
   else if (a == A_MUDO && fase == COM_ESTADO) {  // o volume vai pelo "vol" de sempre
     if (vol > 0) {
       antesDoMudo = vol;
@@ -895,7 +907,8 @@ void aoEstado(JsonDocument &doc) {
   long nova = doc["pos"];
   // Só reacerta o relógio se ele desviou (pulo, pausa, outra música): assim uma
   // mensagem que saiu um pouco antes da troca de linha não desfaz a troca.
-  if (fase != COM_ESTADO || pl != tocando || labs(nova - posAgora()) > 300) {
+  bool adiantou = seekEm && millis() - seekEm < 1500;  // o app ainda não chegou lá
+  if (!adiantou && (fase != COM_ESTADO || pl != tocando || labs(nova - posAgora()) > 300)) {
     pos = nova;
     posEm = millis();
   }
@@ -909,6 +922,7 @@ void aoEstado(JsonDocument &doc) {
   ly2 = doc["ly2"] | "";
   t2 = doc["t2"] | -1L;
   batCelular = doc["bat"] | -1;
+  if (!recadoEm || millis() - recadoEm > 1500) marca = doc["mk"] | 0;  // logo depois do clique, o estado pode ser de antes
   leAjustes(doc["aj"]);
   aviso = "";
   bool chegou = fase != COM_ESTADO;
@@ -981,6 +995,8 @@ void leLinha(String &linha, char c) {
   if (!deserializeJson(doc, linha)) {
     linhaUsbEm = millis();
     aoMensagem(doc);
+  } else if (linha.length() > 1024) {
+    fase = DESCONECTADO;  // chegou cortada (o arquivo da tela com o menu aberto): o "oi" pede de novo
   }
   linha = "";
 }
@@ -1035,6 +1051,52 @@ void leUsb() {
 }
 #endif
 
+// Menu rápido: o clique faz o botão escolhido e fecha.
+void executaRapido() {
+  rapidoEm = 0;
+  if (rapidoSel == 1) comando("previous");
+  else if (rapidoSel == 2) comando("toggle");
+  else if (rapidoSel == 3) comando("next");
+  else marcaSmart(rapidoSel == 4);
+}
+
+// + ou - do aleatório smart na música tocando; de novo tira a marca (igual no app).
+void marcaSmart(bool mais) {
+  if (fase != COM_ESTADO) return;
+  JsonDocument doc;
+  doc["t"] = "cmd";
+  doc["c"] = "marca";
+  doc["more"] = mais;
+  manda(doc);
+  int m = mais ? 1 : -1;
+  marca = marca == m ? 0 : m;  // o app faz igual; o próximo estado confirma
+  recado = !marca ? "Marca tirada" : mais ? "Mais disso, sempre" : "Nunca mais esse tipo";
+  recadoEm = millis();
+}
+
+// Toca-discos: cada tec anda 2 s; girando rápido (o "tapa"), 10 s.
+void arrasta(int tecs) {
+  static unsigned long tecEm = 0;
+  long passo = abs(tecs) > 1 || millis() - tecEm < 80 ? 10000 : 2000;
+  tecEm = millis();
+  if (dur <= 0) return;
+  pos = constrain(posAgora() + tecs * passo, 0L, dur);
+  posEm = seekEm = millis();
+  seekMexido = true;
+}
+
+void mandaSeek() {
+  static unsigned long mandouEm = 0;
+  if (!seekMexido || millis() - mandouEm < 150) return;
+  mandouEm = millis();
+  seekMexido = false;
+  JsonDocument doc;
+  doc["t"] = "cmd";
+  doc["c"] = "seek";
+  doc["ms"] = posAgora();
+  manda(doc);
+}
+
 void lerKnob() {
   int tecs = giros();
   if (tecs) {  // mexeu: sai do relógio
@@ -1042,6 +1104,12 @@ void lerKnob() {
     relogioForcado = false;
   }
   if (!tecs || fase != COM_ESTADO) return;
+  if (discos) return arrasta(tecs);
+  if (rapidoEm) {
+    rapidoSel = constrain(rapidoSel + tecs, 0, 4);
+    rapidoEm = millis();
+    return;
+  }
   vol = constrain(vol + tecs * PASSO_VOLUME[aj.passo], 0.0f, 1.0f);
   volMexidoEm = millis();
   volMexido = true;
@@ -1103,7 +1171,7 @@ void desenhaAviso() {
   escreveLinhas(a);
   tela.setFont(u8g2_font_4x6_tf);
 #ifdef TELA_BLE
-  centro("app: Aparelhos > Tela do carro", 63);
+  centro("app: Config > Tela com knob", 63);
 #else
   centro("segure o botão: menu", 63);
 #endif
@@ -1125,9 +1193,95 @@ void desenhaRelogio() {
   else relogio(aj.tema, e.hora, desenhaBaterias(62));
 }
 
+// Ícone [i] do menu rápido, centrado em (cx, cy).
+void iconeRapido(int i, int cx, int cy) {
+  if (i == 0 || i == 4) {  // - e +
+    tela.drawBox(cx - 4, cy - 1, 9, 2);
+    if (i == 4) tela.drawBox(cx - 1, cy - 4, 2, 9);
+  } else if (i == 1) {  // anterior
+    tela.drawBox(cx - 5, cy - 4, 2, 9);
+    tela.drawTriangle(cx + 4, cy - 4, cx + 4, cy + 4, cx - 2, cy);
+  } else if (i == 3) {  // próxima
+    tela.drawTriangle(cx - 4, cy - 4, cx - 4, cy + 4, cx + 2, cy);
+    tela.drawBox(cx + 3, cy - 4, 2, 9);
+  } else if (tocando) {  // pausar
+    tela.drawBox(cx - 4, cy - 4, 3, 9);
+    tela.drawBox(cx + 1, cy - 4, 3, 9);
+  } else {  // tocar
+    tela.drawTriangle(cx - 3, cy - 5, cx - 3, cy + 5, cx + 4, cy);
+  }
+}
+
+// Por cima da letra: os 5 botões e, embaixo, o que o clique faz. Marcada: com moldura.
+void desenhaRapido() {
+  tela.setDrawColor(0);
+  tela.drawBox(0, 21, 128, 35);
+  tela.setDrawColor(1);
+  for (int i = 0; i < 5; i++) {
+    int x = 5 + i * 24;
+    if (i == rapidoSel) {
+      tela.drawBox(x, 23, 22, 18);
+      tela.setDrawColor(0);
+    } else if ((i == 0 && marca < 0) || (i == 4 && marca > 0)) {
+      tela.drawFrame(x, 23, 22, 18);
+    }
+    iconeRapido(i, x + 11, 32);
+    tela.setDrawColor(1);
+  }
+  const char *nome[] = {marca < 0 ? "Tirar o -" : "Nunca mais esse tipo", "Anterior", tocando ? "Pausar" : "Tocar",
+                        "Próxima", marca > 0 ? "Tirar o +" : "Mais disso, sempre"};
+  tela.setFont(u8g2_font_6x10_tf);
+  centro(nome[rapidoSel], 52);
+}
+
+void desenhaRecado() {
+  tela.setDrawColor(0);
+  tela.drawBox(0, 21, 128, 35);
+  tela.setDrawColor(1);
+  tela.setFont(u8g2_font_6x10_tf);
+  centro(recado, 42);
+}
+
+// Toca-discos (de brincadeira): o disco gira com a música e com o knob.
+void desenhaDiscos() {
+  long p = posAgora();
+  int a = (int)(p / 30 % 60);  // 33 rpm: uma volta a cada 1,8 s
+  const int cx = 31, cy = 32;
+  tela.drawDisc(cx, cy, 30);
+  tela.setDrawColor(0);
+  for (int r = 14; r <= 26; r += 4) tela.drawCircle(cx, cy, r);  // sulcos
+  tela.drawDisc(cx, cy, 9);                                      // rótulo
+  linhaSkin(cx + escala(11, sen60(a)), cy - escala(11, sen60(a + 15)), cx + escala(28, sen60(a)), cy - escala(28, sen60(a + 15)));
+  tela.setDrawColor(1);
+  tela.drawDisc(cx, cy, 1);  // o pino
+  linhaSkin(cx + escala(4, sen60(a)), cy - escala(4, sen60(a + 15)), cx + escala(8, sen60(a)), cy - escala(8, sen60(a + 15)));
+
+  const int x0 = 66, w = 62;
+  if (fase != COM_ESTADO) {
+    tela.setFont(u8g2_font_5x7_tf);
+    tela.drawUTF8(x0, 34, "sem música");
+  } else {
+    tela.setFont(fonte(alfabeto(titulo), false));
+    rolando(titulo, 8, w, x0);
+    tela.setFont(u8g2_font_7x13B_tf);
+    String t = tempoSkin(p);
+    tela.drawUTF8(x0 + (w - tela.getUTF8Width(t.c_str())) / 2, 29, t.c_str());
+    tela.setFont(u8g2_font_5x7_tf);
+    t = "de " + tempoSkin(dur);
+    tela.drawUTF8(x0 + (w - tela.getUTF8Width(t.c_str())) / 2, 38, t.c_str());
+    tela.drawFrame(x0, 42, w, 5);
+    if (dur > 0) tela.drawBox(x0, 42, (int)((long long)w * p / dur), 5);
+  }
+  tela.setFont(u8g2_font_4x6_tf);
+  tela.drawUTF8(x0, 56, tocando ? "clique: pausa" : "clique: tocar");
+  tela.drawUTF8(x0, 63, "segure: sair");
+}
+
 void desenha() {
   tela.clearBuffer();
-  if (mostraRelogio()) {
+  if (discos) {
+    desenhaDiscos();
+  } else if (mostraRelogio()) {
     desenhaRelogio();
   } else if (fase != COM_ESTADO) {
     desenhaAviso();
@@ -1148,7 +1302,7 @@ void desenha() {
     // Barra de progresso + tempo.
     tela.setFont(u8g2_font_4x6_tf);
     String t = String(tocando ? "" : "|| ") +
-               (aj.tempo ? "-" + tempo(max(0L, dur - posAgora())) : tempo(posAgora()) + "/" + tempo(dur));
+               (aj.tempo ? "-" + tempoSkin(max(0L, dur - posAgora())) : tempoSkin(posAgora()) + "/" + tempoSkin(dur));
     int w = tela.getUTF8Width(t.c_str());
     int x0 = 0;
     if (aj.disco) {
@@ -1159,6 +1313,10 @@ void desenha() {
     tela.drawFrame(x0, 57, largura, 6);
     if (dur > 0) tela.drawBox(x0, 57, (int)((long long)largura * posAgora() / dur), 6);
     tela.drawUTF8(128 - w, 63, t.c_str());
+  }
+  if (!discos && fase == COM_ESTADO) {
+    if (rapidoEm) desenhaRapido();
+    else if (recadoEm && millis() - recadoEm < 1500) desenhaRecado();
   }
   if (aj.cores) {  // inverte tudo: fundo aceso
     tela.setDrawColor(2);
@@ -1217,18 +1375,23 @@ void loop() {
 
   Botao b = botao();
   if (b == LONGO) {
-    menu();
+    if (discos) discos = false;  // segurar sai do toca-discos
+    else menu();
   } else if (b == CLIQUE) {
-    cliques++;
+    if (discos) comando("toggle");  // a mão no disco
+    else if (rapidoEm) executaRapido();
+    else cliques++;
     cliqueEm = musicaEm = millis();
   }
-  if (fase == COM_ESTADO && tocando) musicaEm = millis();
+  if (rapidoEm && (fase != COM_ESTADO || millis() - rapidoEm > ESPERA_RAPIDO)) rapidoEm = 0;
+  if ((fase == COM_ESTADO && tocando) || discos) musicaEm = millis();
   if (cliques && millis() - cliqueEm > JANELA_CLIQUES) {
     acao(aj.clique[min(cliques, 3) - 1]);
     cliques = 0;
   }
   lerKnob();
   mandaVolume();
+  mandaSeek();
 
   static unsigned long desenhouEm = 0;
   if (millis() - desenhouEm >= 100) {  // ~10 quadros/s: a tela é lenta e cada quadro leva ~30 ms

@@ -1,0 +1,23 @@
+# Roda os testes do README a cada push: o firmware, o editor web e o app precisam desenhar igual.
+name: Testes
+on: [push, pull_request]
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install platformio pyserial websocket-client websockets
+      - run: pio pkg install -e esp8266  # o U8g2 e o ArduinoJson que o firmware usa
+      - run: bash testes/teste_chave.sh
+      - run: bash testes/teste_texto.sh
+      - run: bash testes/teste_bateria.sh
+      - run: bash testes/teste_relogio.sh
+      - run: bash testes/teste_skin.sh
+      - run: node testes/teste_editor.mjs
+      - run: python3 -m unittest discover -s pc

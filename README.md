@@ -26,7 +26,11 @@ Também tem a [versão do carro](#versão-do-carro-esp32--bluetooth): a mesma te
 | 3 cliques | Anterior |
 | Segurar 2 s | Menu (ver [Personalizar](#personalizar)) |
 
-O que cada clique faz dá para trocar: pausar, próxima, anterior, mudo, mostrar o relógio ou nada.
+O que cada clique faz dá para trocar: pausar, próxima, anterior, mudo, mostrar o relógio, nada ou o menu rápido.
+
+**Menu rápido** (escolha ele num dos cliques, ex.: 2 cliques): por cima da letra aparecem 5 botões, `-`, anterior, pausar, próxima e `+`, e embaixo o que o clique faz. Gire para escolher e clique. O `+` ("mais disso, sempre") e o `-` ("nunca mais esse tipo") são os do aleatório smart do app, na música que está tocando; de novo, tira a marca. A marca que a música já tem aparece com moldura. Fecha sozinho depois de 4 s parado.
+
+**Toca-discos** (no menu de segurar o botão, de brincadeira): um disco que gira com a música. Girar o knob adianta ou volta 2 s por tec; um giro rápido (o "tapa") pula 10 s por tec. Clique pausa, como a mão no disco; segure para sair.
 
 ### Personalizar
 
@@ -36,7 +40,7 @@ Dá para mudar no app (**Configurações > Tela com knob**; as opções aparecem
 
 | Grupo | Opção | Valores (padrão primeiro) |
 |-------|-------|---------------------------|
-| Cliques | 1, 2 e 3 cliques | Pausar / Próxima / Anterior, Mudo, Relógio, Nada |
+| Cliques | 1, 2 e 3 cliques | Pausar / Próxima / Anterior, Mudo, Relógio, Nada, Menu rápido |
 | Knob | Inverter giro | sim, não |
 | Knob | Volume por tec | 2%, 1%, 5% |
 | Tela | Disquinho | sim, não |
@@ -49,7 +53,7 @@ Dá para mudar no app (**Configurações > Tela com knob**; as opções aparecem
 | Relógio | Tema | Digital, Moderno, Analógico, Segundos |
 | Relógio | Aparece após | 10 s, 30 s, 1 min, 5 min, nunca |
 
-No ESP8266 o menu também tem **Conexão (USB/WiFi)**, para configurar de novo. Mudou na tela sem estar conectada? Vale até ela ligar no app, que manda as escolhas dele.
+O menu também tem o **Toca-discos** e, no ESP8266, **Conexão (USB/WiFi)**, para configurar de novo. O menu rápido e o toca-discos precisam do BKmasterplayer 1.8.9 ou mais novo na tela do carro (pelo PC e pelo WiFi, o toca-discos já funciona antes). Mudou na tela sem estar conectada? Vale até ela ligar no app, que manda as escolhas dele.
 
 Quer um relógio ou uma tela de música do seu jeito, com imagens? Veja [Personalizar com arquivo](#personalizar-com-arquivo).
 
@@ -60,7 +64,7 @@ Um arquivo `.bktela.json` redesenha o **relógio** e/ou a **tela de música** co
 **Fazer um:**
 
 - **[Editor no navegador](https://thieggs.github.io/tela-ender3-bkmasterplayer/editor/)**: mais espaço, bom no computador. Prévia igual à tela (pixel a pixel), arrastar para mover, importar imagem (vira preto e branco, com pontilhado para fotos), exemplos e ajuda. Clique em **Baixar arquivo**.
-- **No app**: Personalizar a tela > **Criar no app** (ou **Editar** num arquivo). A prévia usa a música que está tocando; se o arquivo está em uso, cada mudança chega na tela.
+- **No app**: Configurações > Tela com knob > **Criar no app** (ou **Editar** num arquivo). A prévia usa a música que está tocando; se o arquivo está em uso, cada mudança chega na tela.
 - **À mão**, no formato abaixo. Os exemplos estão em [`exemplos/`](exemplos/) (e no app, em **Exemplos**).
 
 **Usar:** no app, **Configurações > Tela com knob > Adicionar arquivo** (ou **Colar texto copiado**) e toque nele. **Padrão** volta ao desenho de fábrica. Pelo menu ⋮ de cada um: editar, exportar (para guardar ou mandar para alguém) e apagar.
@@ -387,12 +391,14 @@ Desenha os 4 temas do relógio (`tela_knob/relogio.h`) no PC, a cada minuto do d
 bash testes/teste_skin.sh [--gravar]
 node testes/teste_editor.mjs
 ```
-Desenha cada arquivo de [`exemplos/`](exemplos/) e os casos difíceis de `testes/casos.bktela.json` com o `skin.h` e o U8g2 de verdade e confere com `testes/quadros/` (com `--gravar`, grava de novo, quando o desenho muda de propósito). O segundo faz o mesmo com o editor web (`editor/render.js`); o app tem o dele (`test/screen_render_test.dart`). `teste_skin.sh --fontes editor/fontes.json` refaz os pixels das fontes que os editores usam.
+Desenha cada arquivo de [`exemplos/`](exemplos/) e os casos difíceis de `testes/casos.bktela.json` com o `skin.h` e o U8g2 de verdade e confere com `testes/quadros/` (com `--gravar`, grava de novo, quando o desenho muda de propósito). Usa o U8g2 e o ArduinoJson que o PlatformIO baixou (rode um build antes, ou `pio pkg install -e esp8266`). O segundo faz o mesmo com o editor web (`editor/render.js`); o app tem o dele (`test/screen_render_test.dart`). `teste_skin.sh --fontes editor/fontes.json` refaz os pixels das fontes que os editores usam.
 
 ```bash
 python3 -m unittest discover -s pc
 ```
 Testa a ponte contra um player falso. Precisa de `pyserial websocket-client websockets`.
+
+O GitHub roda todos estes a cada push (`.github/workflows/testes.yml`).
 
 ## Problemas comuns
 
