@@ -33,8 +33,8 @@ class Contas(unittest.TestCase):
 class PlayerFalso:
     """Connect com o mesmo desafio do app (connect_service.dart), no localhost."""
 
-    def __init__(self, chave):
-        self.chave, self.cmds, self.conexoes = chave, [], 0
+    def __init__(self, chave, extra=()):
+        self.chave, self.cmds, self.conexoes, self.extra = chave, [], 0, extra
 
     async def atende(self, ws):
         self.conexoes += 1
@@ -47,6 +47,8 @@ class PlayerFalso:
         await ws.send(json.dumps({"t": "hello", "h": p.prova(self.chave, "server", m["n"], meu)}))
         await ws.send(json.dumps({"t": "queue", "items": []}))
         await ws.send(json.dumps({"t": "state", "ti": "Segunda", "lyr": "sync", "ly": "antes"}))
+        for m in self.extra:
+            await ws.send(json.dumps(m))
         async for msg in ws:
             self.cmds.append(json.loads(msg))
 
@@ -114,6 +116,11 @@ class Ponte(unittest.TestCase):
         os.write(tela, b'{"t":"oi"}\n')
         espera_linha(tela, lambda m: m.get("t") == "state")
         self.assertEqual(player.conexoes, 2)
+
+    def test_arquivo_da_tela_chega_inteiro(self):
+        skin = {"t": "skin", "v": {"img": [{"w": 128, "h": 64, "b": "A" * 1368}], "relogio": [{"e": "texto", "t": "ação " * 600}]}}
+        tela = tela_com_ponte(PlayerFalso(K, [skin]).sobe(), K)
+        self.assertEqual(espera_linha(tela, lambda m: m.get("t") == "skin"), skin)
 
     def test_chave_errada_avisa_a_tela(self):
         player = PlayerFalso("0" * 64).sobe()

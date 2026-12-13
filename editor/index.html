@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor da tela com knob · BKmasterplayer</title>
+<style>
+  :root { color-scheme: light dark; --borda: #8884; --fundo2: #8881; --destaque: #2a5bd7; font: 15px/1.45 system-ui, sans-serif; }
+  body { margin: 0 auto; padding: 12px 16px 40px; max-width: 1200px; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  h3 { font-size: .95rem; margin: 0 0 8px; }
+  .barra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  button, select, input, .botao { font: inherit; padding: 5px 9px; border: 1px solid var(--borda); border-radius: 6px; background: Canvas; color: CanvasText; }
+  button, .botao { cursor: pointer; }
+  .botao input { display: none; }
+  #nome { min-width: 14ch; }
+  meter { width: 140px; }
+  .ruim { color: #d33; font-weight: 600; }
+  #problemas { color: #d33; }
+  #aviso { opacity: .8; }
+  main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 20px; margin-top: 8px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  section { border: 1px solid var(--borda); border-radius: 10px; padding: 12px; margin-bottom: 16px; }
+  [role=tablist] { display: flex; gap: 4px; margin-bottom: 8px; }
+  [role=tab][aria-selected=true] { background: var(--destaque); color: #fff; border-color: var(--destaque); }
+  #tela { width: 100%; aspect-ratio: 2; image-rendering: pixelated; border-radius: 6px; border: 8px solid #111; box-sizing: border-box; touch-action: none; cursor: crosshair; display: block; }
+  #tela:focus-visible { outline: 3px solid var(--destaque); }
+  #lista { list-style: none; padding: 0; margin: 8px 0; max-height: 300px; overflow: auto; }
+  #lista li { display: flex; gap: 4px; align-items: center; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+  #lista li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #lista li.sel { background: var(--fundo2); outline: 2px solid #e8b030; }
+  #lista button, #imagens button { padding: 1px 7px; }
+  label { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 4px 0; }
+  label > span { flex: 0 0 42%; }
+  label > input, label > select { flex: 1; min-width: 0; }
+  label > input[type=checkbox] { flex: none; }
+  .barra > label { justify-content: flex-start; }
+  #props input[type=text] { font-family: ui-monospace, monospace; }
+  .dica { opacity: .75; font-size: .9rem; }
+  #imagens { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  #imagens li { display: flex; gap: 8px; align-items: center; }
+  #imagens canvas { height: 32px; image-rendering: pixelated; border: 1px solid var(--borda); }
+  #imagens span { flex: 1; }
+  #ajustes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+  fieldset { border: 1px solid var(--borda); border-radius: 8px; }
+  dialog { border: 1px solid var(--borda); border-radius: 10px; max-width: 420px; }
+  #imgPrevia { width: 100%; image-rendering: pixelated; border: 6px solid #111; border-radius: 4px; box-sizing: border-box; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; font-weight: 600; }
+  code { background: var(--fundo2); padding: 0 3px; border-radius: 3px; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+  td, th { border-top: 1px solid var(--borda); padding: 4px 6px; text-align: left; vertical-align: top; }
+</style>
+<script type="module" src="editor.js"></script>
+</head>
+<body>
+<h1>Editor da tela com knob</h1>
+<p class="dica">Monte o relógio e a tela de música da tela da Ender 3 (ou a do carro), baixe o arquivo e adicione no BKmasterplayer. O desenho aqui sai igual ao da tela, pixel a pixel.</p>
+
+<div class="barra">
+  <input id="nome" aria-label="Nome do arquivo" placeholder="Nome">
+  <button id="novo" type="button">Novo</button>
+  <label class="botao">Abrir…<input id="abrir" type="file" accept=".json,application/json"></label>
+  <select id="exemplos" aria-label="Abrir um exemplo"><option value="">Exemplos…</option></select>
+  <button id="baixar" type="button">Baixar arquivo</button>
+  <button id="copiar" type="button">Copiar texto</button>
+  <meter id="tamanho" min="0" max="6000" high="5400" aria-label="Tamanho"></meter><span id="tamanhoTxt"></span>
+</div>
+<div id="aviso" role="status"></div>
+<div id="problemas" role="alert"></div>
+
+<main>
+  <div>
+    <section>
+      <div role="tablist">
+        <button role="tab" type="button" data-aba="relogio" aria-selected="true">Relógio</button>
+        <button role="tab" type="button" data-aba="player" aria-selected="false">Tela de música</button>
+      </div>
+      <canvas id="tela" width="128" height="64" tabindex="0" aria-label="Prévia da tela, 128 por 64 pixels: clique num elemento para escolher, arraste para mover"></canvas>
+      <div class="barra">
+        <label><input id="animar" type="checkbox"> Animar (relógio andando, texto rolando)</label>
+        <button id="limpar" type="button" hidden>Voltar esta tela para a padrão</button>
+      </div>
+      <p id="vazia" class="dica">Esta tela está com o desenho padrão da tela. Adicione um elemento para fazer a sua.</p>
+    </section>
+
+    <section id="amostra">
+      <h2>Música e hora de exemplo</h2>
+      <label><span>Começar de</span><select id="amEscolha"></select></label>
+      <label><span>Hora</span><input id="amHora" type="datetime-local" step="1"></label>
+      <label><span>Música</span><input id="amTitulo"></label>
+      <label><span>Artista</span><input id="amArtista"></label>
+      <label><span>Frase da letra</span><input id="amFrase"></label>
+      <label><span>Letra</span><select id="amLyr"><option value="sync">sincronizada</option><option value="plain">sem sincronia</option><option value="wait">buscando</option><option value="none">sem letra</option></select></label>
+      <label><span>Tocando</span><input id="amTocando" type="checkbox"></label>
+      <label><span>Posição (s)</span><input id="amPos" type="number" min="0"></label>
+      <label><span>Duração (s)</span><input id="amDur" type="number" min="0"></label>
+      <label><span>Volume (%)</span><input id="amVol" type="number" min="0" max="100"></label>
+      <label><span>Mexeu no volume agora</span><input id="amVolume" type="checkbox"></label>
+      <label><span>Bateria da tela (%)</span><input id="amBat" type="number" min="0" max="100" placeholder="sem"></label>
+      <label><span>Bateria do celular (%)</span><input id="amCel" type="number" min="0" max="100" placeholder="sem"></label>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>Elementos</h2>
+      <select id="adicionar" aria-label="Adicionar elemento"><option value="">+ Adicionar…</option></select>
+      <ul id="lista" aria-label="Elementos, na ordem em que são desenhados"></ul>
+      <div id="props"></div>
+    </section>
+
+    <section>
+      <h2>Imagens</h2>
+      <p class="dica">Até 4, de até 128×64. Qualquer foto ou desenho vira preto e branco.</p>
+      <ul id="imagens"></ul>
+      <button id="addImagem" type="button">Adicionar imagem…</button>
+    </section>
+  </div>
+</main>
+
+<section>
+  <h2>Predefinição</h2>
+  <p class="dica">Ajustes que o arquivo liga quando você o escolhe no app (o resto fica como está). Dá para ter um arquivo só disso, sem desenho.</p>
+  <div id="ajustes"></div>
+</section>
+
+<section>
+  <h2>Como usar</h2>
+  <ol>
+    <li>Monte a tela aqui (ou abra um exemplo) e clique em <b>Baixar arquivo</b>: sai um <code>.bktela.json</code>.</li>
+    <li>No BKmasterplayer: <b>Configurações → Aparelhos e Festa → Personalizar a tela → Adicionar arquivo</b>. Dá também para <b>Colar texto</b> (o do botão Copiar texto) ou criar e editar no próprio app.</li>
+    <li>Toque no arquivo para usar: ele chega na tela na hora (pelo USB, WiFi ou Bluetooth do carro). <b>Padrão</b> volta ao desenho de fábrica.</li>
+  </ol>
+  <p class="dica">O que você faz aqui fica guardado neste navegador até clicar em Novo.</p>
+
+  <details>
+    <summary>Os elementos</summary>
+    <p>A tela tem 128×64 pixels: <code>x</code> de 0 (esquerda) a 127, <code>y</code> de 0 (em cima) a 63. Os elementos são desenhados na ordem da lista: o de baixo fica por cima. Todos têm <b>Cor</b> (acende, apaga ou inverte o que está embaixo) e <b>Aparece</b> (sempre, só tocando, só pausado ou piscando nos segundos par/ímpar).</p>
+    <table>
+      <tr><th>Elemento</th><th>O que faz</th></tr>
+      <tr><td>Texto</td><td>Escreve o texto, trocando os marcadores. <code>y</code> é a linha de base (o pé das letras). Com <b>Largura</b>, alinha dentro dela e rola se não couber; sem, <b>Alinhar</b> diz se <code>x</code> é o começo, o meio ou o fim.</td></tr>
+      <tr><td>Letra da música</td><td>A frase atual da letra, centralizada na caixa (ou o volume, quando você gira o knob).</td></tr>
+      <tr><td>Barra</td><td>Andamento da música, dos segundos do minuto ou do volume.</td></tr>
+      <tr><td>Disquinho</td><td>Gira enquanto toca.</td></tr>
+      <tr><td>Baterias</td><td>A da tela e a do celular; <code>x</code> é a borda direita e <code>y</code> a de baixo.</td></tr>
+      <tr><td>Ponteiros / Marcas</td><td>Relógio de ponteiros com centro em <code>x</code>, <code>y</code>.</td></tr>
+      <tr><td>Linha, Caixa, Círculo</td><td>Formas simples.</td></tr>
+      <tr><td>Imagem</td><td>Uma das imagens do arquivo.</td></tr>
+    </table>
+  </details>
+  <details>
+    <summary>Marcadores do texto</summary>
+    <table>
+      <tr><td><code>{HH}</code> <code>{H}</code> <code>{MM}</code> <code>{SS}</code></td><td>hora (com zero e sem), minutos, segundos</td></tr>
+      <tr><td><code>{dd}</code> <code>{d}</code> <code>{mm}</code> <code>{aaaa}</code></td><td>dia (com zero e sem), mês, ano</td></tr>
+      <tr><td><code>{dia}</code> <code>{DIA}</code> <code>{mes}</code></td><td>sáb, sábado, dez</td></tr>
+      <tr><td><code>{titulo}</code> <code>{artista}</code></td><td>a música que toca</td></tr>
+      <tr><td><code>{pos}</code> <code>{dur}</code> <code>{rest}</code></td><td>tempo tocado, duração, quanto falta (1:23, 5:55, -4:32)</td></tr>
+      <tr><td><code>{vol}</code> <code>{bat}</code> <code>{cel}</code></td><td>volume, bateria da tela e do celular (em %)</td></tr>
+    </table>
+  </details>
+  <details>
+    <summary>Fontes</summary>
+    <p><code>4x6</code>, <code>5x7</code>, <code>6x10</code> e <code>7x13b</code> (negrito) têm todas as letras com acento. <code>7seg</code> (42 px, de relógio digital) e <code>lisa18</code> a <code>lisa42</code> (números grandes, de 18 a 42 px) só têm números e sinais como <code>:</code> e <code>-</code>. Letras de russo, japonês e coreano aparecem na tela com a fonte dela (aqui não).</p>
+  </details>
+  <details>
+    <summary>O arquivo por dentro</summary>
+    <p>É um JSON: <code>{"bk":1, "nome":…, "aj":{ajustes}, "img":[{"w","h","b"}], "relogio":[elementos], "player":[elementos]}</code>. Cada elemento é <code>{"e":"texto", "x":…, …}</code>; os campos que faltam ficam no padrão. As imagens são XBM (linhas de bytes, o bit 0 é o pixel da esquerda) em base64. Até 6000 bytes. Detalhes no <a href="https://github.com/thieggs/tela-ender3-bkmasterplayer#personalizar-com-arquivo">README</a>.</p>
+  </details>
+</section>
+
+<dialog id="dlgImagem">
+  <form method="dialog">
+    <h2>Adicionar imagem</h2>
+    <label><span>Arquivo</span><input id="imgArquivo" type="file" accept="image/*"></label>
+    <label><span>Largura (px)</span><input id="imgW" type="number" min="1" max="128" value="128"></label>
+    <label><span>Limiar (claro/escuro)</span><input id="imgLimiar" type="range" min="1" max="255" value="128"></label>
+    <label><span>Pontilhado (fotos)</span><input id="imgPontilha" type="checkbox"></label>
+    <label><span>Inverter</span><input id="imgInverte" type="checkbox"></label>
+    <canvas id="imgPrevia" width="128" height="64"></canvas>
+    <p class="dica"><span id="imgTam"></span> · O escuro da imagem acende na tela.</p>
+    <div class="barra">
+      <button value="cancelar">Cancelar</button>
+      <button id="imgUsar" value="usar">Usar</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

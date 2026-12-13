@@ -38,23 +38,23 @@ const uint8_t *fonte(Alfabeto a, bool grande) {
   }
 }
 
-// Quantos bytes do começo de [s] cabem em 128 px, sem cortar uma letra (UTF-8) no meio.
-int cabeAte(const String &s) {
+// Quantos bytes do começo de [s] cabem em [largura] px, sem cortar uma letra (UTF-8) no meio.
+int cabeAte(const String &s, int largura = 128) {
   int w = 0;
   unsigned i = 0;
   while (i < s.length()) {
     unsigned fim = i + 1;
     while (fim < s.length() && (s[fim] & 0xC0) == 0x80) fim++;
     w += tela.getUTF8Width(s.substring(i, fim).c_str());
-    if (w > 128) return i ? i : fim;  // ao menos uma letra, senão não anda
+    if (w > largura) return i ? i : fim;  // ao menos uma letra, senão não anda
     i = fim;
   }
   return i;
 }
 
-// Quebra [s] em até [max] linhas que cabem na largura (na fonte atual): pelos espaços
+// Quebra [s] em até [max] linhas que cabem em [largura] px (na fonte atual): pelos espaços
 // e, numa palavra maior que a linha (japonês não tem espaço), entre as letras.
-int quebra(const String &s, String linhas[], int max) {
+int quebra(const String &s, String linhas[], int max, int largura = 128) {
   int n = 0;
   String atual;
   int i = 0;
@@ -64,13 +64,13 @@ int quebra(const String &s, String linhas[], int max) {
     String palavra = s.substring(i, fim);
     i = fim + 1;
     String teste = atual.length() ? atual + " " + palavra : palavra;
-    if (tela.getUTF8Width(teste.c_str()) <= 128) {
+    if (tela.getUTF8Width(teste.c_str()) <= largura) {
       atual = teste;
       continue;
     }
     if (atual.length()) linhas[n++] = atual;
-    while (n < max && tela.getUTF8Width(palavra.c_str()) > 128) {
-      int corte = cabeAte(palavra);
+    while (n < max && tela.getUTF8Width(palavra.c_str()) > largura) {
+      int corte = cabeAte(palavra, largura);
       linhas[n++] = palavra.substring(0, corte);
       palavra = palavra.substring(corte);
     }

@@ -87,6 +87,8 @@ WebSocketsClient ws;
 
 U8G2_ST7920_128X64_F_HW_SPI tela(U8G2_R0, /*cs=*/PINO_CS, /*reset=*/U8X8_PIN_NONE);
 #include "relogio.h"  // temas do relógio (testados no PC)
+#include "texto.h"    // alfabeto, fonte e quebra de linha (testado no PC)
+#include "skin.h"     // arquivo de personalização: relógio e player desenhados pelo app
 
 // ---- Configuração (guardada na EEPROM) ----
 enum Modo : uint8_t { SEM_CONFIG = 0, MODO_USB = 1, MODO_WIFI = 2, MODO_BLE = 3 };
@@ -259,7 +261,6 @@ void mensagem(const String &a) {
   tela.sendBuffer();
 }
 
-#include "texto.h"  // alfabeto, fonte e quebra de linha (testado no PC)
 
 // Texto que não cabe em [largura] rola para a esquerda.
 void rolando(const String &s, int y, int largura = 128) {
@@ -789,7 +790,7 @@ class AoEscrever : public NimBLECharacteristicCallbacks {
 };
 
 void ligaBle() {
-  chegou = xStreamBufferCreate(4096, 1);
+  chegou = xStreamBufferCreate(8192, 1);  // cabe um arquivo de personalização inteiro
   NimBLEDevice::init("Tela BK");
   NimBLEDevice::setMTU(247);
   NimBLEServer *servidor = NimBLEDevice::createServer();
@@ -963,6 +964,8 @@ void aoMensagem(JsonDocument &doc) {
       ws.disconnect();
     }
 #endif
+  } else if (!strcmp(t, "skin")) {  // arquivo de personalização ativo no app (null: nenhum)
+    recebeSkin(doc["v"]);
   } else if (!strcmp(t, "error")) {
     aviso = avisoDoErro(doc["e"] | "");
   }
@@ -971,7 +974,7 @@ void aoMensagem(JsonDocument &doc) {
 // Uma mensagem JSON por linha (USB e Bluetooth).
 void leLinha(String &linha, char c) {
   if (c != '\n') {
-    if (linha.length() < 2048) linha += c;
+    if (linha.length() < 7168) linha += c;  // o arquivo de personalização tem até ~6 KB
     return;
   }
   JsonDocument doc;
@@ -1057,32 +1060,30 @@ void mandaVolume() {
 }
 
 // ---- Tela tocando (128x64) ----
-// Bateria da tela (pilha) e do celular (celular) no canto direito, com a base da
-// letra em [base]. Devolve a largura usada (0 sem nenhuma).
-int desenhaBaterias(int base) {
-  if (!aj.baterias) return 0;
-  tela.setFont(u8g2_font_4x6_tf);
-  int x = 128;
-  int tb = bateriaTela();
-  if (tb >= 0) {
-    String s(tb);
-    x -= tela.getUTF8Width(s.c_str());
-    tela.drawUTF8(x, base, s.c_str());
-    x -= 10;
-    tela.drawFrame(x, base - 5, 8, 5);
-    tela.drawBox(x + 8, base - 4, 1, 3);
-    tela.drawBox(x + 1, base - 4, (6 * tb + 50) / 100, 3);
-  }
-  if (batCelular >= 0) {
-    String s(batCelular);
-    if (x < 128) x -= 3;
-    x -= tela.getUTF8Width(s.c_str());
-    tela.drawUTF8(x, base, s.c_str());
-    x -= 5;
-    tela.drawFrame(x, base - 6, 4, 6);
-    tela.drawPixel(x + 1, base - 2);
-  }
-  return 128 - x;
+// Baterias no canto direito, com a base da letra em [base]. Devolve a largura usada.
+int desenhaBaterias(int base) { return aj.baterias ? bateriasEm(128, base, bateriaTela(), batCelular) : 0; }
+
+// O que a tela mostra agora, para o skin.h (tela padrão e arquivo de personalização).
+Estado estadoAgora() {
+  Estado e;
+  time_t agora = horaBase + (millis() - horaEm) / 1000;
+  gmtime_r(&agora, &e.hora);  // gmtime: a hora já veio no fuso daqui
+  e.ms = millis();
+  e.tocando = tocando;
+  e.titulo = titulo;
+  e.artista = artista;
+  // A própria tela troca de linha na hora (t2); o PC só manda o trecho seguinte.
+  e.frase = t2 >= 0 && posAgora() >= t2 ? ly2 : ly;
+  e.pos = posAgora();
+  e.dur = dur;
+  e.vol = vol;
+  e.batTela = aj.baterias ? bateriaTela() : -1;
+  e.batCel = aj.baterias ? batCelular : -1;
+  e.lyr = lyr.c_str();
+  e.mostraVolume = millis() - volMexidoEm < 1500;
+  e.letra = aj.letra;
+  e.msPorPx = MS_POR_PX[aj.rolagem];
+  return e;
 }
 
 void desenhaAviso() {
@@ -1109,53 +1110,6 @@ void desenhaAviso() {
   desenhaBaterias(6);
 }
 
-void desenhaLetra() {
-  if (millis() - volMexidoEm < 1500) {
-    tela.setFont(u8g2_font_6x10_tf);
-    centro(String("Volume ") + (int)(vol * 100 + 0.5f) + "%", 32);
-    tela.drawFrame(14, 38, 100, 8);
-    tela.drawBox(14, 38, (int)(vol * 100), 8);
-    return;
-  }
-  if (lyr != "sync") {
-    tela.setFont(u8g2_font_6x10_tf);
-    centro(lyr == "plain" ? "letra sem sincronia" : lyr == "wait" ? "buscando letra..." : "sem letra", 38);
-    return;
-  }
-  // A própria tela troca de linha na hora (t2); o PC só manda o trecho seguinte.
-  bool passou = t2 >= 0 && posAgora() >= t2;
-  const String &agora = passou ? ly2 : ly;
-  const String texto = agora.length() ? agora : String("~ ~ ~");
-  // Só a frase atual, inteira: até 3 linhas na fonte normal, senão até 4 na menor
-  // (ou sempre uma delas, pelo ajuste "Letra"). Quebrada só quando muda: a tela
-  // redesenha 10 vezes por segundo.
-  static String quebrada;
-  static String linhas[4];
-  static int n = 0;
-  static const uint8_t *f = nullptr;
-  static uint8_t modo = 0;
-  if (texto != quebrada || !f || modo != aj.letra) {
-    quebrada = texto;
-    modo = aj.letra;
-    Alfabeto a = alfabeto(texto);
-    f = fonte(a, aj.letra != 2);
-    tela.setFont(f);
-    n = quebra(texto, linhas, 4);
-    if (aj.letra == 0 && n > 3 && fonte(a, false) != f) {
-      f = fonte(a, false);
-      tela.setFont(f);
-      n = quebra(texto, linhas, 4);
-    }
-    n = min(n, f == fonte(a, true) ? 3 : 4);
-  }
-  tela.setFont(f);
-  int alto = tela.getMaxCharHeight() + 1;
-  // Centraliza no espaço entre o artista (y 21) e a barra (y 56).
-  int bloco = (n - 1) * alto + tela.getAscent() - tela.getDescent();
-  int y = 21 + (36 - bloco) / 2 + tela.getAscent();
-  for (int k = 0; k < n; k++) centro(linhas[k], y + k * alto);
-}
-
 // Relógio: depois do tempo do menu sem música (ou pelo clique de "Relógio"), se já sabe a
 // hora e não há aviso que precise ser lido (chave errada, app velho…).
 // "Abra o BKmasterplayer" não é um desses.
@@ -1166,21 +1120,9 @@ bool mostraRelogio() {
 }
 
 void desenhaRelogio() {
-  time_t agora = horaBase + (millis() - horaEm) / 1000;
-  struct tm t;
-  gmtime_r(&agora, &t);  // gmtime: a hora já veio no fuso daqui
-  relogio(aj.tema, t, desenhaBaterias(62));
-}
-
-// Disquinho de 7 px que gira enquanto toca, devagar como um LP (a tela borra o que corre).
-void desenhaDisco(int cx, int cy) {
-  static const int8_t risco[8][2] = {{0, -2}, {1, -1}, {2, 0}, {1, 1}, {0, 2}, {-1, 1}, {-2, 0}, {-1, -1}};
-  const int8_t *r = risco[tocando ? millis() / 250 % 8 : 0];
-  tela.drawDisc(cx, cy, 3);
-  tela.setDrawColor(0);
-  tela.drawPixel(cx, cy);
-  tela.drawLine(cx + r[0] / 2, cy + r[1] / 2, cx + r[0], cy + r[1]);
-  tela.setDrawColor(1);
+  Estado e = estadoAgora();
+  if (skin["relogio"].is<JsonArrayConst>()) desenhaSkin(skin["relogio"], e);
+  else relogio(aj.tema, e.hora, desenhaBaterias(62));
 }
 
 void desenha() {
@@ -1191,7 +1133,10 @@ void desenha() {
     desenhaAviso();
   } else if (titulo.isEmpty()) {
     escreveLinhas("Nada tocando");
+  } else if (skin["player"].is<JsonArrayConst>()) {
+    desenhaSkin(skin["player"], estadoAgora());
   } else {
+    Estado e = estadoAgora();
     tela.setFont(fonte(alfabeto(titulo), true));
     rolando(titulo, 8);
     int baterias = desenhaBaterias(17);
@@ -1199,7 +1144,7 @@ void desenha() {
     // Fonte de 10 px ou mais (japonês, coreano): desce 1 px para não comer o título.
     rolando(artista, tela.getMaxCharHeight() > 8 ? 18 : 17, baterias ? 128 - baterias - 4 : 128);
     tela.drawHLine(0, 20, 128);
-    desenhaLetra();
+    letraNaCaixa(e, 0, 21, 128, 36);
     // Barra de progresso + tempo.
     tela.setFont(u8g2_font_4x6_tf);
     String t = String(tocando ? "" : "|| ") +
@@ -1207,7 +1152,7 @@ void desenha() {
     int w = tela.getUTF8Width(t.c_str());
     int x0 = 0;
     if (aj.disco) {
-      desenhaDisco(3, 60);
+      discoEm(3, 60, 3, tocando, millis());
       x0 = 9;
     }
     int largura = 128 - w - 3 - x0;

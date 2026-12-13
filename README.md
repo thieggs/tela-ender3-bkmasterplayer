@@ -12,7 +12,7 @@ Também tem a [versão do carro](#versão-do-carro-esp32--bluetooth): a mesma te
 - A troca de linha da letra é feita pela própria tela na hora certa: o PC manda a linha atual, as duas seguintes e quando a próxima começa.
 - O volume controlado é o **do player**, não o volume geral do sistema.
 - Um **disquinho** gira no canto da barra enquanto toca.
-- **Personalizável** pelo app (Configurações > Aparelhos > Personalizar a tela) ou pelo menu do botão: veja [Personalizar](#personalizar).
+- **Personalizável** pelo app (Configurações > Aparelhos e Festa > Personalizar a tela) ou pelo menu do botão: veja [Personalizar](#personalizar). Relógio e tela de música do seu jeito, com imagens, por [arquivo](#personalizar-com-arquivo).
 - Letra e título em **russo, japonês e coreano** também aparecem: a tela troca de fonte sozinha (o japonês, sem espaços, quebra entre as letras). Chinês simplificado sem kanji japonês igual, grego, árabe e outros alfabetos ainda ficam em branco.
 - **Relógio:** depois de 10 s sem música tocando (dá para mudar), a tela vira um relógio com a data, em 4 temas: Digital (7 segmentos), Moderno, Analógico (ponteiros) e Segundos. A música tocou, ou mexeu no knob, volta o player. A hora vem do app (BKmasterplayer com o relógio da tela) e, pela USB, também da ponte, então funciona mesmo com o app fechado. Avisos que precisam ser lidos (chave errada, app desatualizado) continuam na tela.
 
@@ -32,7 +32,7 @@ O que cada clique faz dá para trocar: pausar, próxima, anterior, mudo, mostrar
 
 As escolhas ficam guardadas no **BKmasterplayer**, não na tela: ela manda a lista das opções quando conecta e recebe as escolhas junto com a música. Trocou no app, chega na tela na hora. No celular vale para a tela do carro; no PC, para a tela da Ender 3. Precisa do BKmasterplayer 1.8.6 ou mais novo; com um mais velho, a tela usa os padrões.
 
-Dá para mudar no app (**Configurações > Aparelhos > Personalizar a tela**, aparece depois que a tela ligou uma vez) ou na própria tela: **segure o botão 2 s**, gire para escolher e clique. O menu fecha sozinho depois de 30 s parado.
+Dá para mudar no app (**Configurações > Aparelhos e Festa > Personalizar a tela**, aparece depois que a tela ligou uma vez) ou na própria tela: **segure o botão 2 s**, gire para escolher e clique. O menu fecha sozinho depois de 30 s parado.
 
 | Grupo | Opção | Valores (padrão primeiro) |
 |-------|-------|---------------------------|
@@ -50,6 +50,61 @@ Dá para mudar no app (**Configurações > Aparelhos > Personalizar a tela**, ap
 | Relógio | Aparece após | 10 s, 30 s, 1 min, 5 min, nunca |
 
 No ESP8266 o menu também tem **Conexão (USB/WiFi)**, para configurar de novo. Mudou na tela sem estar conectada? Vale até ela ligar no app, que manda as escolhas dele.
+
+Quer um relógio ou uma tela de música do seu jeito, com imagens? Veja [Personalizar com arquivo](#personalizar-com-arquivo).
+
+## Personalizar com arquivo
+
+Um arquivo `.bktela.json` redesenha o **relógio** e/ou a **tela de música** com textos, formas, barras, ponteiros, a letra da música e até 4 imagens, e pode trazer uma **predefinição** (ajustes da tabela acima que ele liga). O app guarda quantos arquivos você quiser; a tela guarda só o que está em uso, que o app manda sempre que ela conecta.
+
+**Fazer um:**
+
+- **[Editor no navegador](https://thieggs.github.io/tela-ender3-bkmasterplayer/editor/)**: mais espaço, bom no computador. Prévia igual à tela (pixel a pixel), arrastar para mover, importar imagem (vira preto e branco, com pontilhado para fotos), exemplos e ajuda. Clique em **Baixar arquivo**.
+- **No app**: Personalizar a tela > **Criar no app** (ou **Editar** num arquivo). A prévia usa a música que está tocando; se o arquivo está em uso, cada mudança chega na tela.
+- **À mão**, no formato abaixo. Os exemplos estão em [`exemplos/`](exemplos/) (e no app, em **Exemplos**).
+
+**Usar:** no app, **Configurações > Aparelhos e Festa > Personalizar a tela > Adicionar arquivo** (ou **Colar texto copiado**) e toque nele. **Padrão** volta ao desenho de fábrica. Pelo menu ⋮ de cada um: editar, exportar (para guardar ou mandar para alguém) e apagar.
+
+Precisa do firmware desta versão na tela (grave pelo PlatformIO ou pela Arduino IDE), do BKmasterplayer 1.8.7 ou mais novo e, na Ender 3 pela USB, da ponte nova: rode `bash pc/instalar.sh` de novo (a antiga não repassa o arquivo).
+
+### O formato
+
+```json
+{"bk":1, "nome":"Faixa", "aj":{"tema":2}, "img":[{"w":8,"h":8,"b":"..."}],
+ "relogio":[{"e":"texto","t":"{HH}:{MM}","f":"lisa32","x":4,"y":50}], "player":[...]}
+```
+
+| Campo | O que é |
+|-------|---------|
+| `bk` | sempre `1` |
+| `nome` | o nome que aparece no app |
+| `aj` | predefinição: chave → número do valor, na ordem da lista da tela a partir de 0 (os editores mostram os nomes). Chaves: `c1` `c2` `c3` `inv` `vol` `disco` `letra` `tempo` `rolar` `bat` `cores` `girar` `tema` `rel` |
+| `img` | até 4 imagens de até 128×64: `w`, `h` e `b`, o XBM em base64 (linhas de `(w+7)/8` bytes; o bit 0 é o pixel da esquerda; 1 acende) |
+| `relogio` | elementos do relógio; sem ele, o tema do relógio |
+| `player` | elementos da tela de música; sem ela, a de fábrica |
+
+Até **6000 bytes** (o que cabe na memória do ESP8266). A tela tem 128×64: `x` de 0 a 127 da esquerda, `y` de 0 a 63 de cima. Os elementos são desenhados na ordem: o último fica por cima. Campo que falta fica no padrão; elemento desconhecido é pulado.
+
+| Elemento (`e`) | Campos (padrão) |
+|----------------|-----------------|
+| `texto` | `t` texto com marcadores; `f` fonte (`6x10`); `x` (0), `y` linha de base (10); `w` largura: alinha dentro dela e **rola** se não couber; `al` `e`/`c`/`d`: sem `w`, diz se `x` é o começo, o meio ou o fim |
+| `letra` | a frase atual da letra (ou o volume, ao girar o knob) centralizada na caixa `x` `y` `w` (128) `h` (36) |
+| `barra` | `x` `y` `w` `h`; `de` `musica` (andamento) / `seg` (segundos do minuto) / `vol`; `borda` 1/0 |
+| `disco` | disquinho que gira tocando: centro `x` `y`, raio `r` (3) |
+| `baterias` | a da tela e a do celular: `x` borda direita (128), `y` linha de base |
+| `ponteiros` / `marcas` | relógio de ponteiros (hora, minuto, segundo) / as marcas das horas: centro `x` `y`, raio `r` (mín. 4) |
+| `linha` | de `x`,`y` a `x2`,`y2` |
+| `caixa` | `x` `y` `w` `h`; `cheia` 0/1 |
+| `circulo` | centro `x` `y`, raio `r`; `cheio` 0/1 |
+| `imagem` | a imagem `i` (0 a 3) em `x` `y` |
+
+Todos aceitam `cor` (1 acende, 0 apaga, 2 inverte o que está embaixo) e `se` (`tocando`, `pausado`, `par` ou `impar`: só aparece nesse caso; par/ímpar pisca com os segundos). Formas não passam para trás do 0 e círculos ficam inteiros na tela.
+
+**Marcadores** do texto: `{HH}` `{H}` hora (com zero e sem), `{MM}` minutos, `{SS}` segundos, `{dd}` `{d}` dia, `{mm}` mês, `{aaaa}` ano, `{dia}` (sáb), `{DIA}` (sábado), `{mes}` (dez), `{titulo}`, `{artista}`, `{pos}` (1:23), `{dur}` (5:55), `{rest}` (-4:32), `{vol}`, `{bat}`, `{cel}` (em %). Outro `{...}` fica como está.
+
+**Fontes**: `4x6`, `5x7`, `6x10`, `7x13b` (negrito), todas com acentos; `7seg` (42 px, de relógio digital) e `lisa18`, `lisa24`, `lisa28`, `lisa32`, `lisa42` (números grandes) só têm números e sinais como `:` e `-`. Texto em russo, japonês ou coreano usa a fonte da tela para esse alfabeto.
+
+O desenho é o mesmo nos três lugares: `tela_knob/skin.h` no firmware, `editor/render.js` no navegador e `screen_render.dart` no app. Os testes desenham os exemplos e casos difíceis e comparam pixel a pixel.
 
 ### Mensagens que a tela pode mostrar
 
@@ -329,6 +384,12 @@ bash testes/teste_relogio.sh [pasta]
 Desenha os 4 temas do relógio (`tela_knob/relogio.h`) no PC, a cada minuto do dia e com as datas mais largas, e confere que nada sai cortado nem pisa nas baterias. Com uma pasta, salva lá uma imagem `.pbm` de cada tema.
 
 ```bash
+bash testes/teste_skin.sh [--gravar]
+node testes/teste_editor.mjs
+```
+Desenha cada arquivo de [`exemplos/`](exemplos/) e os casos difíceis de `testes/casos.bktela.json` com o `skin.h` e o U8g2 de verdade e confere com `testes/quadros/` (com `--gravar`, grava de novo, quando o desenho muda de propósito). O segundo faz o mesmo com o editor web (`editor/render.js`); o app tem o dele (`test/screen_render_test.dart`). `teste_skin.sh --fontes editor/fontes.json` refaz os pixels das fontes que os editores usam.
+
+```bash
 python3 -m unittest discover -s pc
 ```
 Testa a ponte contra um player falso. Precisa de `pyserial websocket-client websockets`.
@@ -349,10 +410,12 @@ Testa a ponte contra um player falso. Precisa de `pyserial websocket-client webs
 ## Estrutura
 
 ```
-tela_knob/                  firmware (tela_knob.ino, chave.h, texto.h, relogio.h, bateria.h, config.exemplo.h)
+tela_knob/                  firmware (tela_knob.ino, chave.h, texto.h, relogio.h, skin.h, bateria.h, config.exemplo.h)
+editor/                     editor web dos arquivos de personalização (index.html, editor.js, render.js, fontes.json)
+exemplos/                   arquivos de personalização prontos (.bktela.json)
 pc/                         ponte USB (ponte_usb.py, instalar.sh,
                             tela-knob-ponte.service, test_ponte.py)
 scripts/pio_ponte.py        hook do PlatformIO
-testes/                     testes das contas do login, do texto e da bateria
+testes/                     testes das contas do login, do texto, do relógio, da bateria e dos arquivos
 platformio.ini
 ```

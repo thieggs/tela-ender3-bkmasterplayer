@@ -86,10 +86,16 @@ def ponte(ser, cfg):
     estado = {"ws": None, "erro": "player", "reaberto": 0.0}
 
     def escreve(texto: str):
+        dados = texto.encode() + b"\n"
+        # O ESP8266 guarda só 1 KB da USB enquanto desenha: o arquivo da tela (até 6 KB) vai aos poucos.
+        passo = 512 if len(dados) > 1024 else len(dados)
         with trava:
-            ser.write(texto.encode() + b"\n")
+            for i in range(0, len(dados), passo):
+                if i:
+                    time.sleep(0.05)
+                ser.write(dados[i : i + passo])
 
-    def player():  # conecta no player e repassa os estados para a tela
+    def player():  # conecta no player e repassa os estados (e o arquivo de personalização) para a tela
         while not parar.is_set():
             try:
                 ws = abre_player(cfg)
@@ -109,9 +115,9 @@ def ponte(ser, cfg):
                     if not msg:
                         break
                     m = json.loads(msg)
-                    if m.get("t") != "state":
+                    if m.get("t") not in ("state", "skin"):
                         continue  # a fila e o resto não interessam à tela
-                    if "lyr" not in m:
+                    if m["t"] == "state" and "lyr" not in m:
                         if estado["erro"] != "antigo":
                             log("player: BKmasterplayer sem o modo da tela (lite); atualize o app")
                         estado["erro"] = "antigo"
