@@ -235,19 +235,26 @@ function ondaEm(c, pos) {
   return div(q < 6 ? q : 12 - q, 3);
 }
 
+// Um dígito hexadecimal do espectro (0 a 15; outra coisa vale 0).
+function nivelHex(c) { return c >= '0' && c <= '9' ? c.charCodeAt(0) - 48 : c >= 'a' && c <= 'f' ? c.charCodeAt(0) - 87 : 0; }
+
 // Música sem letra (ajuste "Sem letra"): barras de som ou um golfinho pulando nas ondas.
-// Andam com a posição da música, então param na pausa. Não são o som de verdade.
+// As barras seguem o espectro que o app mede no som que toca ([e.vz]); sem ele (app antigo,
+// música tocando em outro aparelho), e o golfinho sempre, andam com a posição da música e
+// param na pausa. Só pontos e caixas: valem na cor do elemento, como o resto.
 function semLetraEm(t, e, x, y, w, h) {
   const pos = e.pos;
   if (e.semLetra === 1) {
     const n = div(w, 6), x0 = x + div(w - n * 6 + 2, 2);
     const k = div(pos, 120);
+    const vz = typeof e.vz === 'string' ? e.vz : '';
+    const real = vz.length === 16;
     for (let i = 0; i < n; i++) {
       // Duas ondas triangulares de velocidades diferentes por barra: sobe e desce sem padrão.
       let a = (k * (i * 7 % 5 + 2) + i * 11) % 32, b = (k * (i * 3 % 4 + 1) + i * 5) % 22;
       a = a < 16 ? a : 31 - a;
       b = b < 11 ? b : 21 - b;
-      const alto = e.tocando ? 1 + div((a + b) * (h - 2), 25) : 1;
+      const alto = !e.tocando ? 1 : real ? 1 + div(nivelHex(vz[div(i * 16, n)]) * (h - 2), 15) : 1 + div((a + b) * (h - 2), 25);
       t.drawBox(x0 + i * 6, y + h - alto, 4, alto);
     }
     return;

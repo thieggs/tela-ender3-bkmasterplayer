@@ -115,8 +115,8 @@ def ponte(ser, cfg):
                     if not msg:
                         break
                     m = json.loads(msg)
-                    if m.get("t") not in ("state", "skin"):
-                        continue  # a fila e o resto não interessam à tela
+                    if m.get("t") not in ("state", "skin", "vz"):
+                        continue  # a fila e o resto não interessam à tela (vz: as barras, que a tela pediu)
                     if m["t"] == "state" and "lyr" not in m:
                         if estado["erro"] != "antigo":
                             log("player: BKmasterplayer sem o modo da tela (lite); atualize o app")

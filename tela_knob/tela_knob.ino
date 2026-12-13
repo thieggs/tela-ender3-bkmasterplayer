@@ -171,6 +171,8 @@ long pos = 0, dur = 0, t2 = -1;  // ms; t2 = quando a próxima linha da letra co
 unsigned long posEm = 0;         // millis() em que [pos] valia
 float vol = 1;
 String titulo, artista, lyr, ly, ly2;
+char vz[17] = "";  // espectro do som ("Sem letra: barras"), que a tela pede ao app
+unsigned long vzEm = 0, vzPedidoEm = 0;
 int batCelular = -1;  // % da bateria do celular (só o app do celular manda)
 // A tela não tem relógio: o app (no estado) e a ponte USB (no link) mandam a hora local.
 uint32_t horaBase = 0;       // s desde 1970, já no fuso de quem mandou; 0 = ainda não sabe
@@ -982,6 +984,9 @@ void aoMensagem(JsonDocument &doc) {
 #endif
   } else if (!strcmp(t, "skin")) {  // arquivo de personalização ativo no app (null: nenhum)
     recebeSkin(doc["v"]);
+  } else if (!strcmp(t, "vz")) {
+    strlcpy(vz, doc["v"] | "", sizeof vz);
+    vzEm = millis();
   } else if (!strcmp(t, "error")) {
     aviso = avisoDoErro(doc["e"] | "");
   }
@@ -1154,6 +1159,7 @@ Estado estadoAgora() {
   e.letra = aj.letra;
   e.msPorPx = MS_POR_PX[aj.rolagem];
   e.semLetra = aj.semLetra;
+  e.vz = vzEm && millis() - vzEm < 500 ? vz : "";  // o app manda a cada 100 ms
   return e;
 }
 
@@ -1394,6 +1400,12 @@ void loop() {
   }
   lerKnob();
   mandaVolume();
+  // Barras do "Sem letra": o app manda o espectro por 1,5 s a cada pedido. Pedido, e não
+  // sempre: com o menu aberto a tela não lê a USB, e o que sobra corta as linhas.
+  if (aj.semLetra == 1 && tocando && lyr != "sync" && lyr != "wait" && millis() - vzPedidoEm > 1000) {
+    vzPedidoEm = millis();
+    comando("vz");
+  }
   mandaSeek();
 
   static unsigned long desenhouEm = 0;

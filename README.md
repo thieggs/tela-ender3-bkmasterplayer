@@ -45,7 +45,7 @@ Dá para mudar no app (**Configurações > Tela com knob**; as opções aparecem
 | Knob | Volume por tec | 2%, 1%, 5% |
 | Tela | Disquinho | sim, não |
 | Tela | Letra | automática, grande (até 3 linhas), pequena (até 4) |
-| Tela | Sem letra | aviso, barras, golfinho: o que aparece no lugar da letra quando a música não tem letra (ou só tem sem sincronia). As barras e o golfinho andam com a música e param na pausa; não são o som de verdade. |
+| Tela | Sem letra | aviso, barras, golfinho: o que aparece no lugar da letra quando a música não tem letra (ou só tem sem sincronia). As barras seguem o som de verdade: o app mede o espectro do que toca nele e manda enquanto a tela mostra as barras (precisa do BKmasterplayer com essa versão, e de reinstalar a ponte USB com `pc/instalar.sh`). Sem isso, e no golfinho, andam com a música e param na pausa. |
 | Tela | Tempo | decorrido (`1:42/5:55`), restante (`-4:13`) |
 | Tela | Rolagem | normal, devagar, rápida |
 | Tela | Baterias | sim, não (versão do carro) |
@@ -133,6 +133,10 @@ Dois modos, escolhidos no primeiro boot:
 | **WiFi** | O ESP fala direto com o Connect do app pela rede (WebSocket, porta 47800). |
 
 > **Requisito:** [BKmasterplayer](https://github.com/thieggs/bkmasterplayer) **v1.8.4 ou mais novo**, que tem o "modo da tela" no Connect (conexão `?lite=1`). Versões antigas fazem a tela mostrar "Atualize o BKmasterplayer".
+
+### Espectro das barras
+
+Com a tela mostrando as barras de "Sem letra", a tela manda `{"t":"cmd","c":"vz"}` a cada 1 s; o app responde com `{"t":"vz","v":"<16 dígitos hex>"}` a cada 100 ms, por 1,5 s depois de cada pedido (16 faixas de 50 Hz a 16 kHz, graves primeiro, 0 a f), só quando a música está tocando nesse aparelho. A ponte USB repassa o `vz`; no Bluetooth ele vai numa fila de prioridade mais baixa, atrás do estado e dos arquivos.
 
 ## Peças
 

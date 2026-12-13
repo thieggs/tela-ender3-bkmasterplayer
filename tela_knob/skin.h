@@ -20,6 +20,7 @@ struct Estado {
   uint8_t letra;                  // ajuste "Letra": 0 automática, 1 grande, 2 pequena
   uint8_t msPorPx;                // ajuste "Rolagem"
   uint8_t semLetra;               // ajuste "Sem letra": 0 aviso, 1 barras, 2 golfinho
+  const char *vz = "";            // espectro do som (16 dígitos hex, graves primeiro); "" = sem
 };
 
 // ---- Peças que a tela padrão também usa ----
@@ -77,20 +78,25 @@ int ondaEm(int c, long t) {
   return (q < 6 ? q : 12 - q) / 3;
 }
 
+// Um dígito hexadecimal do espectro (0 a 15; outra coisa vale 0).
+int nivelHex(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : 0; }
+
 // Música sem letra (ajuste "Sem letra"): barras de som ou um golfinho pulando nas ondas.
-// Andam com a posição da música, então param na pausa. Não são o som de verdade: o app não
-// manda o áudio. Só pontos e caixas: valem na cor do elemento, como o resto.
+// As barras seguem o espectro que o app mede no som que toca ([e.vz]); sem ele (app antigo,
+// música tocando em outro aparelho), e o golfinho sempre, andam com a posição da música e
+// param na pausa. Só pontos e caixas: valem na cor do elemento, como o resto.
 void semLetraEm(const Estado &e, int x, int y, int w, int h) {
   long t = e.pos;
   if (e.semLetra == 1) {
     int n = w / 6, x0 = x + (w - n * 6 + 2) / 2;
     long k = t / 120;
+    bool real = strlen(e.vz) == 16;
     for (int i = 0; i < n; i++) {
       // Duas ondas triangulares de velocidades diferentes por barra: sobe e desce sem padrão.
       int a = (int)((k * (i * 7 % 5 + 2) + i * 11) % 32), b = (int)((k * (i * 3 % 4 + 1) + i * 5) % 22);
       a = a < 16 ? a : 31 - a;
       b = b < 11 ? b : 21 - b;
-      int alto = e.tocando ? 1 + (a + b) * (h - 2) / 25 : 1;
+      int alto = !e.tocando ? 1 : real ? 1 + nivelHex(e.vz[i * 16 / n]) * (h - 2) / 15 : 1 + (a + b) * (h - 2) / 25;
       tela.drawBox(x0 + i * 6, y + h - alto, 4, alto);
     }
     return;

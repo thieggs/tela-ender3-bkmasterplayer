@@ -117,6 +117,7 @@ Estado estadoDe(JsonObjectConst a) {
   e.letra = a["letra"];
   e.msPorPx = a["msPorPx"];
   e.semLetra = a["semLetra"];
+  e.vz = a["vz"] | "";
   return e;
 }
 

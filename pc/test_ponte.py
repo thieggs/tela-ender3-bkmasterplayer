@@ -122,6 +122,11 @@ class Ponte(unittest.TestCase):
         tela = tela_com_ponte(PlayerFalso(K, [skin]).sobe(), K)
         self.assertEqual(espera_linha(tela, lambda m: m.get("t") == "skin"), skin)
 
+    def test_espectro_chega_na_tela(self):
+        vz = {"t": "vz", "v": "0123456789abcdef"}
+        tela = tela_com_ponte(PlayerFalso(K, [vz]).sobe(), K)
+        self.assertEqual(espera_linha(tela, lambda m: m.get("t") == "vz"), vz)
+
     def test_chave_errada_avisa_a_tela(self):
         player = PlayerFalso("0" * 64).sobe()
         tela = tela_com_ponte(player, K)
