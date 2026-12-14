@@ -192,8 +192,8 @@ int rapidoSel = 2;            // - smart, anterior, pausar, próxima, + smart
 String recado;                // aviso curto por cima da letra ("Marca tirada")
 unsigned long recadoEm = 0;
 bool discos = false;          // toca-discos (menu do botão)
-unsigned long seekEm = 0;     // adiantou/voltou aqui: ignora a posição do app um pouco
-bool seekMexido = false;
+unsigned long seekEm = 0;     // girou o disco aqui: ignora a posição do app um pouco
+int discoTecs = 0;            // tecs do toca-discos ainda não mandados
 
 // ---- Knob ----
 volatile int passos = 0;
@@ -751,7 +751,7 @@ void menu() {
     if (sel < (int)QTOS(GRUPOS)) {
       if (!editaGrupo(GRUPOS[sel])) break;
     } else if (sel == DISCOS) {
-      discos = true;
+      abreDiscos(true);
       break;
     } else if (sel == n - 2) {
       const String sn[] = {"Não", "Sim, tudo ao padrão"};
@@ -1081,27 +1081,40 @@ void marcaSmart(bool mais) {
   recadoEm = millis();
 }
 
-// Toca-discos: cada tec anda 2 s; girando rápido (o "tapa"), 10 s.
-void arrasta(int tecs) {
-  static unsigned long tecEm = 0;
-  long passo = abs(tecs) > 1 || millis() - tecEm < 80 ? 10000 : 2000;
-  tecEm = millis();
-  if (dur <= 0) return;
-  pos = constrain(posAgora() + tecs * passo, 0L, dur);
-  posEm = seekEm = millis();
-  seekMexido = true;
-}
-
-void mandaSeek() {
-  static unsigned long mandouEm = 0;
-  if (!seekMexido || millis() - mandouEm < 150) return;
-  mandouEm = millis();
-  seekMexido = false;
+// Toca-discos: o knob gira o disco do player (o app faz o som, com os ajustes do disco de
+// vinil dele; parar de girar solta o disco). Ao abrir, o app começa a guardar o que toca.
+void abreDiscos(bool on) {
+  discos = on;
+  discoTecs = 0;
+  if (fase != COM_ESTADO) return;
   JsonDocument doc;
   doc["t"] = "cmd";
-  doc["c"] = "seek";
-  doc["ms"] = posAgora();
+  doc["c"] = "disco";
+  doc["on"] = on;
   manda(doc);
+}
+
+// Aqui o disco anda na hora (uma volta do knob, 20 tecs, é uma do disco: 1,8 s no padrão
+// do app); a posição de verdade vem do app logo depois.
+void arrasta(int tecs) {
+  discoTecs += tecs;
+  if (dur <= 0) return;
+  pos = constrain(posAgora() + tecs * 90L, 0L, dur);
+  posEm = seekEm = millis();
+}
+
+// Os tecs juntos a cada 50 ms, com o tempo medido aqui: é dele que sai a velocidade.
+void mandaDisco() {
+  static unsigned long mandouEm = 0;
+  if (!discoTecs || millis() - mandouEm < 50) return;
+  JsonDocument doc;
+  doc["t"] = "cmd";
+  doc["c"] = "disco";
+  doc["d"] = discoTecs;
+  doc["ms"] = min(millis() - mandouEm, 300UL);
+  manda(doc);
+  discoTecs = 0;
+  mandouEm = millis();
 }
 
 void lerKnob() {
@@ -1384,7 +1397,7 @@ void loop() {
 
   Botao b = botao();
   if (b == LONGO) {
-    if (discos) discos = false;  // segurar sai do toca-discos
+    if (discos) abreDiscos(false);  // segurar sai do toca-discos
     else menu();
   } else if (b == CLIQUE) {
     if (discos) comando("toggle");  // a mão no disco
@@ -1406,7 +1419,7 @@ void loop() {
     vzPedidoEm = millis();
     comando("vz");
   }
-  mandaSeek();
+  mandaDisco();
 
   static unsigned long desenhouEm = 0;
   if (millis() - desenhouEm >= 100) {  // ~10 quadros/s: a tela é lenta e cada quadro leva ~30 ms

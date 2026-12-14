@@ -30,7 +30,7 @@ O que cada clique faz dá para trocar: pausar, próxima, anterior, mudo, mostrar
 
 **Menu rápido** (escolha ele num dos cliques, ex.: 2 cliques): por cima da letra aparecem 5 botões, `-`, anterior, pausar, próxima e `+`, e embaixo o que o clique faz. Gire para escolher e clique. O `+` ("mais disso, sempre") e o `-` ("nunca mais esse tipo") são os do aleatório smart do app, na música que está tocando; de novo, tira a marca. A marca que a música já tem aparece com moldura. Fecha sozinho depois de 4 s parado.
 
-**Toca-discos** (no menu de segurar o botão, de brincadeira): um disco que gira com a música. Girar o knob adianta ou volta 2 s por tec; um giro rápido (o "tapa") pula 10 s por tec. Clique pausa, como a mão no disco; segure para sair.
+**Toca-discos** (no menu de segurar o botão): o knob gira o disco do player, como o dedo no disco de vinil do app, com os mesmos ajustes (Configurações > Personalização gráfica: "Som do disco girando", "Música por volta do disco", "Rolamento do disco"…): o som acompanha o giro, com o tom subindo e descendo, e toca de trás para frente girando ao contrário. Uma volta do knob é uma volta do disco. Parou de girar, o disco é solto: desliza até a velocidade normal e a música segue de onde ele parou. Clique pausa; segure para sair. Precisa do BKmasterplayer 1.8.11 ou mais novo.
 
 ### Personalizar
 
@@ -54,7 +54,7 @@ Dá para mudar no app (**Configurações > Tela com knob**; as opções aparecem
 | Relógio | Tema | Digital, Moderno, Analógico, Segundos |
 | Relógio | Aparece após | 10 s, 30 s, 1 min, 5 min, nunca |
 
-O menu também tem o **Toca-discos** e, no ESP8266, **Conexão (USB/WiFi)**, para configurar de novo. O menu rápido e o toca-discos precisam do BKmasterplayer 1.8.9 ou mais novo na tela do carro (pelo PC e pelo WiFi, o toca-discos já funciona antes). Mudou na tela sem estar conectada? Vale até ela ligar no app, que manda as escolhas dele.
+O menu também tem o **Toca-discos** e, no ESP8266, **Conexão (USB/WiFi)**, para configurar de novo. O menu rápido precisa do BKmasterplayer 1.8.9 ou mais novo na tela do carro, e o toca-discos, do 1.8.11 em todas. Mudou na tela sem estar conectada? Vale até ela ligar no app, que manda as escolhas dele.
 
 Quer um relógio ou uma tela de música do seu jeito, com imagens? Veja [Personalizar com arquivo](#personalizar-com-arquivo).
 
